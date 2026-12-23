@@ -12,10 +12,13 @@ if [ ! -x bin/lux ]; then
   exit 1
 fi
 
-echo "[1/3] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
+echo "[1/4] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
 ./bin/lux compilar src/zram_gobernador.lux -o zram_gobernador.wasm
 
-echo "[2/3] Generando $OUT..."
+echo "[2/4] Compilando src/zram_cli.lux -> zram_cli.wasm..."
+./bin/lux compilar src/zram_cli.lux -o zram_cli.wasm
+
+echo "[3/4] Generando $OUT..."
 mkdir -p dist
 rm -f "$OUT"
 
@@ -27,8 +30,12 @@ ARCHIVOS=(
   service.sh
   uninstall.sh
   bin/lux
+  bin/zram-ctl
   src/zram_gobernador.lux
+  src/zram_cli.lux
   zram_gobernador.wasm
+  zram_cli.wasm
+  webroot/index.html
   README.md
   LICENSE
 )
@@ -46,6 +53,6 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
 PYEOF
 fi
 
-echo "[3/3] Listo:"
+echo "[4/4] Listo:"
 ls -lh "$OUT"
 sha256sum "$OUT"

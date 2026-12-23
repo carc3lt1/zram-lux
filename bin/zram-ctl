@@ -1,0 +1,7 @@
+#!/system/bin/sh
+MOD=${0%/*}/..
+CMD="${1:-estado}"
+ARG="${2:-}"
+printf '%s|%s\n' "$CMD" "$ARG" > "$MOD/cmd.req"
+chmod 0600 "$MOD/cmd.req" 2>/dev/null
+exec "$MOD/bin/lux" ejecutar --max-pasos 50000000 "$MOD/zram_cli.wasm"

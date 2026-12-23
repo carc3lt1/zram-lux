@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>ZRAM Lux</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131924;
+      --border: #232d3f;
+      --txt: #e6edf3;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: calc(env(safe-area-inset-top, 16px) + 14px) 14px calc(env(safe-area-inset-bottom, 16px) + 18px);
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--txt);
+    }
+    .wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .pill {
+      font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      background: #1a2433; border: 1px solid var(--border); color: var(--accent);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .pill.ok { color: var(--ok); border-color: #1f4d32; background: #102419; }
+    .pill.warn { color: var(--warn); border-color: #543b14; background: #261b0b; }
+    .pill.err { color: var(--err); border-color: #5b1d1d; background: #291111; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px;
+    }
+    .card-t { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
+    .hero { display: flex; justify-content: space-between; align-items: baseline; }
+    .big { font-size: 26px; font-weight: 700; }
+    .ratio { font-size: 18px; font-weight: 700; color: var(--accent); }
+    .bar-bg { height: 10px; background: #1d2636; border-radius: 999px; overflow: hidden; margin: 10px 0 8px; }
+    .bar-fg { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width .35s ease; }
+    .row-sm { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .stat-v { font-size: 19px; font-weight: 700; margin-top: 2px; }
+    .stat-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    button {
+      border: 1px solid var(--border); background: #182131; color: var(--txt);
+      border-radius: 10px; padding: 10px 8px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: background .15s, border-color .15s;
+    }
+    button:active { transform: scale(0.98); }
+    button.active { background: #112b3d; border-color: var(--accent); color: var(--accent); }
+    button.primary { background: #133247; border-color: #2c6d94; color: #7dd3fc; }
+    button:disabled { opacity: 0.5; }
+    .p-desc { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .foot { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.5; word-break: break-all; }
+    .toast {
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+      background: #1d293b; border: 1px solid var(--accent); color: var(--txt);
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; opacity: 0;
+      pointer-events: none; transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.1.0</span></div>
+        <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
+      </div>
+      <div class="pill" id="estadoPill">conectando</div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Uso físico de ZRAM vs. techo mem_limit</div>
+      <div class="hero">
+        <div class="big"><span id="memMb">--</span> <span style="font-size:14px;color:var(--muted)">/ <span id="limitMb">--</span> MiB</span></div>
+        <div class="ratio" id="ratioTxt">--x</div>
+      </div>
+      <div class="bar-bg"><div class="bar-fg" id="barFg"></div></div>
+      <div class="row-sm">
+        <span>Datos lógicos: <b id="origMb">--</b> MiB</span>
+        <span>Modo: <b id="modoTxt">--</b></span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-t">Ahorro de RAM</div>
+        <div class="stat-v" id="ahorroUlt">-- MiB</div>
+        <div class="stat-s">Acumulado: <span id="ahorroTot">--</span> MiB</div>
+      </div>
+      <div class="card">
+        <div class="card-t">Presión PSI (avg10)</div>
+        <div class="stat-v" id="psiVal">--</div>
+        <div class="stat-s">Próximo ciclo: <span id="proxS">--</span> s</div>
+      </div>
+      <div class="card">
+        <div class="card-t">Páginas Huge</div>
+        <div class="stat-v" id="hugeVal">--</div>
+        <div class="stat-s">≈ <span id="hugeMb">--</span> MiB incompresibles</div>
+      </div>
+      <div class="card">
+        <div class="card-t">Ciclos ZSTD</div>
+        <div class="stat-v" id="ciclosVal">--</div>
+        <div class="stat-s">Umbral: <span id="umbralRecomp">--</span> B</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Perfil en caliente (sin reiniciar)</div>
+      <div class="seg">
+        <button id="btnSuave" onclick="enviar('perfil','suave')">Suave</button>
+        <button id="btnEq" onclick="enviar('perfil','equilibrado')">Equilibrado</button>
+        <button id="btnAgr" onclick="enviar('perfil','agresivo')">Agresivo</button>
+      </div>
+      <div class="p-desc" id="perfilDesc">
+        Equilibrado: threshold 1024 B · enfriamiento 180 s · freno PSI 5.0
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">Acciones rápidas por LuxNet</div>
+      <div class="actions">
+        <button class="primary" onclick="enviar('compactar','')">Compactar ahora</button>
+        <button id="btnPausa" onclick="togglePausa()">Pausar</button>
+      </div>
+    </div>
+
+    <div class="foot">
+      LuxNet: <span id="luxAddr">--</span><br>
+      Nodo: <span id="luxId">--</span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const CTL = '/data/adb/modules/zram_lux/bin/zram-ctl';
+    let ocupado = false;
+    let estaPausado = 0;
+
+    const DESCS = {
+      suave: 'Suave: threshold 2048 B · enfriamiento 300 s · freno PSI 3.0 (mínima CPU)',
+      equilibrado: 'Equilibrado: threshold 1024 B · enfriamiento 180 s · freno PSI 5.0',
+      agresivo: 'Agresivo: threshold 512 B · enfriamiento 90 s · freno PSI 8.0 (máxima densidad)'
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function ksuExec(cmd) {
+      return new Promise((resolve, reject) => {
+        if (typeof window.ksu === 'undefined' || typeof window.ksu.exec !== 'function') {
+          reject(new Error('Abre este panel desde KernelSU / APatch WebUI'));
+          return;
+        }
+        const cb = '__zlux_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        window[cb] = (errno, stdout, stderr) => {
+          delete window[cb];
+          if (errno === 0) resolve((stdout || '').trim());
+          else reject(new Error((stderr || stdout || ('errno ' + errno)).trim()));
+        };
+        try {
+          window.ksu.exec(cmd, '{}', cb);
+        } catch (e) {
+          delete window[cb];
+          reject(e);
+        }
+      });
+    }
+
+    function pintar(d) {
+      const pill = document.getElementById('estadoPill');
+      pill.textContent = d.estado || 'desconocido';
+      pill.className = 'pill ' + (
+        d.estado === 'ok' || d.estado === 'reposo_bajo_umbral' ? 'ok' :
+        d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
+      );
+
+      document.getElementById('ver').textContent = d.version || 'v1.1.0';
+      document.getElementById('memMb').textContent = d.mem_mb;
+      document.getElementById('limitMb').textContent = d.memlimit_mb;
+      document.getElementById('origMb').textContent = d.orig_mb;
+      document.getElementById('modoTxt').textContent = d.modo;
+
+      const pct = d.memlimit_mb > 0 ? Math.min(100, (d.mem_mb / d.memlimit_mb) * 100) : 0;
+      document.getElementById('barFg').style.width = pct.toFixed(1) + '%';
+
+      const ratio = d.mem_mb > 0 ? (d.orig_mb / d.mem_mb).toFixed(2) + 'x' : '0.00x';
+      document.getElementById('ratioTxt').textContent = ratio;
+
+      const signo = d.ultimo_ahorro_mb > 0 ? '+' : '';
+      document.getElementById('ahorroUlt').textContent = signo + d.ultimo_ahorro_mb + ' MiB';
+      document.getElementById('ahorroTot').textContent = d.ahorro_total_mb;
+      document.getElementById('psiVal').textContent = d.psi_avg10;
+      document.getElementById('proxS').textContent = d.prox_evento_s;
+      document.getElementById('hugeVal').textContent = d.huge;
+      document.getElementById('hugeMb').textContent = ((d.huge * 4) / 1024).toFixed(1);
+      document.getElementById('ciclosVal').textContent = d.ciclos;
+      document.getElementById('umbralRecomp').textContent = d.umbral_recomp;
+      document.getElementById('luxAddr').textContent = d.luxnet_addr || '--';
+      document.getElementById('luxId').textContent = d.luxnet_id || '--';
+
+      document.getElementById('btnSuave').classList.toggle('active', d.perfil === 'suave');
+      document.getElementById('btnEq').classList.toggle('active', d.perfil === 'equilibrado');
+      document.getElementById('btnAgr').classList.toggle('active', d.perfil === 'agresivo');
+      document.getElementById('perfilDesc').textContent = DESCS[d.perfil] || '';
+
+      estaPausado = d.pausado ? 1 : 0;
+      document.getElementById('btnPausa').textContent = estaPausado ? 'Reanudar' : 'Pausar';
+    }
+
+    async function enviar(cmd, arg, silencioso) {
+      if (ocupado) return;
+      ocupado = true;
+      try {
+        const full = arg ? (CTL + ' ' + cmd + ' ' + arg) : (CTL + ' ' + cmd);
+        const out = await ksuExec(full);
+        const idx = out.indexOf('{');
+        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!json.ok) {
+          throw new Error(json.error || 'Error LuxNet');
+        }
+        pintar(json);
+        if (!silencioso && json.nota) toast('Listo: ' + json.nota);
+      } catch (e) {
+        const pill = document.getElementById('estadoPill');
+        pill.textContent = 'sin conexión';
+        pill.className = 'pill err';
+        if (!silencioso) toast(e.message);
+      } finally {
+        ocupado = false;
+      }
+    }
+
+    function togglePausa() {
+      enviar(estaPausado ? 'reanudar' : 'pausar', '');
+    }
+
+    enviar('estado', '', true);
+    setInterval(() => enviar('estado', '', true), 4000);
+  </script>
+</body>
+</html>

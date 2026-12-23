@@ -6,3 +6,8 @@ config.txt
 gobernador.pid
 bin/lux
 zram_gobernador.wasm
+zram_cli.wasm
+luxnet.addr
+token
+cmd.req
+perfil.txt

@@ -147,6 +147,18 @@ usar_psi=$usar_psi
 CFGEOF
 
 # 5. Arrancar gobernador Lux/WASM (instancia unica, baja prioridad)
+# Token de sesion exclusivo para root (autentica LuxNet local)
+if [ ! -s "$MOD/token" ]; then
+  if [ -r /proc/sys/kernel/random/uuid ]; then
+    tr -d "-" < /proc/sys/kernel/random/uuid > "$MOD/token"
+  else
+    printf "%s%s
+" "$$" "$(date +%s)" > "$MOD/token"
+  fi
+  chmod 0600 "$MOD/token"
+fi
+rm -f "$MOD/luxnet.addr" "$MOD/cmd.req"
+
 iniciar_gobernador() {
   [ -x "$MOD/bin/lux" ] || return 0
   [ -f "$MOD/zram_gobernador.wasm" ] || return 0

@@ -2,7 +2,7 @@
 SKIPUNZIP=0
 
 ui_print "========================================="
-ui_print "  ZRAM Lux v1.0.0 — Instalador Universal"
+ui_print "  ZRAM Lux v1.1.0 — Instalador Universal"
 ui_print "========================================="
 
 if [ -n "$API" ] && [ "$API" -lt 34 ]; then
@@ -41,6 +41,7 @@ fi
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/bin/lux" 0 0 0755
+set_perm "$MODPATH/bin/zram-ctl" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 

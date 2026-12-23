@@ -1,6 +1,6 @@
 id=zram_lux
-name=ZRAM Lux (Tiered LZ4+ZSTD & Adaptive Governor)
-version=v1.0.0
-versionCode=100
+name=ZRAM Lux (Tiered LZ4+ZSTD & LuxNet WebUI)
+version=v1.1.0
+versionCode=110
 author=CARC3LT
-description=Gobernador adaptativo en Lux/WASM para zram0: techo fisico dinamico, doble capa LZ4+ZSTD en frio (kernels 6.2+) y compactacion respetando PSI.
+description=Gobernador adaptativo en Lux/WASM para zram0 con doble capa LZ4+ZSTD, freno PSI y control en vivo por protocolo LuxNet desde WebUI.

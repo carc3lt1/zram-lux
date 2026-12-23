@@ -1,0 +1,48 @@
+pide consola
+pide archivos "/data/adb/modules/zram_lux"
+pide luxnet
+
+fijo RUTA_ADDR = "/data/adb/modules/zram_lux/luxnet.addr"
+fijo RUTA_TOKEN = "/data/adb/modules/zram_lux/token"
+fijo RUTA_REQ = "/data/adb/modules/zram_lux/cmd.req"
+
+sea addr = ""
+si existe_archivo(RUTA_ADDR) {
+    addr = recortar(leer_archivo(RUTA_ADDR))
+}
+
+sea tok = ""
+si existe_archivo(RUTA_TOKEN) {
+    tok = recortar(leer_archivo(RUTA_TOKEN))
+}
+
+sea req_line = "estado|"
+si existe_archivo(RUTA_REQ) {
+    sea r = recortar(leer_archivo(RUTA_REQ))
+    si longitud(r) > 0 {
+        req_line = r
+    }
+}
+
+si longitud(addr) == 0 {
+    muestra "{\"ok\":false,\"error\":\"sin_direccion_luxnet\"}"
+} sino {
+    sea c = luxnet_conectar(addr)
+    si c <= 0 {
+        muestra "{\"ok\":false,\"error\":\"gobernador_desconectado\"}"
+    } sino {
+        sea payload = tok + "|" + req_line
+        sea enviado = luxnet_enviar(c, "INVOCAR", 1, "/ctrl", "text/plain", a_bytes(payload))
+        si enviado {
+            sea resp = luxnet_recibir_respuesta(c, 3000)
+            si longitud(resp) > 0 {
+                muestra resp["cuerpo"]
+            } sino {
+                muestra "{\"ok\":false,\"error\":\"timeout_luxnet\"}"
+            }
+        } sino {
+            muestra "{\"ok\":false,\"error\":\"fallo_envio_luxnet\"}"
+        }
+        sea cerrado = luxnet_cerrar(c)
+    }
+}
