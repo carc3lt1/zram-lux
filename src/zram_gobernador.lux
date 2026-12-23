@@ -1,5 +1,7 @@
-pide archivos "/sys/devices/virtual/block/zram0"
+pide archivos "/sys/devices"
+pide archivos "/sys/kernel"
 pide archivos "/proc/pressure"
+pide archivos "/dev/cpuctl"
 pide archivos "/data/adb/modules/zram_lux"
 pide luxnet
 pide tiempo
@@ -9,36 +11,80 @@ fijo RUTA_IDLE = "/sys/devices/virtual/block/zram0/idle"
 fijo RUTA_RECOMP = "/sys/devices/virtual/block/zram0/recompress"
 fijo RUTA_COMPACT = "/sys/devices/virtual/block/zram0/compact"
 fijo RUTA_PSI = "/proc/pressure/memory"
+
 fijo RUTA_CFG = "/data/adb/modules/zram_lux/config.txt"
+fijo RUTA_SOC_CFG = "/data/adb/modules/zram_lux/soc_config.txt"
 fijo RUTA_PERFIL = "/data/adb/modules/zram_lux/perfil.txt"
+fijo RUTA_SOC_PERFIL = "/data/adb/modules/zram_lux/soc_perfil.txt"
+fijo RUTA_CPU_ON = "/data/adb/modules/zram_lux/cpu_on.txt"
+fijo RUTA_GPU_ON = "/data/adb/modules/zram_lux/gpu_on.txt"
 fijo RUTA_TOKEN = "/data/adb/modules/zram_lux/token"
 fijo RUTA_ADDR = "/data/adb/modules/zram_lux/luxnet.addr"
 fijo RUTA_ESTADO = "/data/adb/modules/zram_lux/estado.txt"
 
+fijo RUTA_TOP_MIN = "/dev/cpuctl/top-app/cpu.uclamp.min"
+fijo RUTA_TOP_MAX = "/dev/cpuctl/top-app/cpu.uclamp.max"
+fijo RUTA_TOP_LAT = "/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive"
+fijo RUTA_BG_MAX = "/dev/cpuctl/background/cpu.uclamp.max"
+
 fijo SONDEO_MS = 60000
+fijo SOC_TICK_MS = 5000
 
 funcion leer_col_mm(ruta: texto, objetivo: entero) -> entero {
-    sea raw = recortar(leer_archivo(ruta))
-    sea partes = dividir(raw, " ")
-    sea col = 0
-    sea i = 0
-    mientras i < longitud(partes) {
-        sea tok = recortar(partes[i])
-        si longitud(tok) > 0 {
-            si col == objetivo {
-                retorna a_entero(tok)
+    si longitud(ruta) == 0 { retorna 0 }
+    si existe_archivo(ruta) {
+        sea raw = recortar(leer_archivo(ruta))
+        sea partes = dividir(raw, " ")
+        sea col = 0
+        sea i = 0
+        mientras i < longitud(partes) {
+            sea tok = recortar(partes[i])
+            si longitud(tok) > 0 {
+                si col == objetivo {
+                    retorna a_entero(tok)
+                }
+                col = col + 1
             }
-            col = col + 1
+            i = i + 1
         }
-        i = i + 1
     }
     retorna 0
 }
 
-funcion leer_psi_txt(ruta: texto, usar: entero) -> texto {
-    si usar == 0 {
-        retorna "na"
+funcion leer_porcentaje_simple(ruta: texto) -> entero {
+    si longitud(ruta) == 0 { retorna 0 }
+    si existe_archivo(ruta) {
+        sea raw = reemplazar(recortar(leer_archivo(ruta)), "%", "")
+        sea partes = dividir(raw, " ")
+        si longitud(partes) > 0 {
+            sea tok = recortar(partes[0])
+            si longitud(tok) > 0 { retorna a_entero(tok) }
+        }
     }
+    retorna 0
+}
+
+funcion leer_entero_simple(ruta: texto) -> entero {
+    si longitud(ruta) == 0 { retorna 0 }
+    si existe_archivo(ruta) {
+        sea raw = recortar(leer_archivo(ruta))
+        si longitud(raw) > 0 {
+            retorna a_entero(raw)
+        }
+    }
+    retorna 0
+}
+
+funcion leer_temp_mc(ruta: texto) -> entero {
+    sea v = leer_entero_simple(ruta)
+    si v <= 0 { retorna 0 }
+    si v < 200 { retorna v * 1000 }
+    si v < 1200 { retorna v * 100 }
+    retorna v
+}
+
+funcion leer_psi_txt(ruta: texto, usar: entero) -> texto {
+    si usar == 0 { retorna "na" }
     si existe_archivo(ruta) {
         sea raw = recortar(leer_archivo(ruta))
         sea lineas = dividir(raw, "\n")
@@ -52,9 +98,7 @@ funcion leer_psi_txt(ruta: texto, usar: entero) -> texto {
                     sea c = recortar(campos[ci])
                     si empieza_con(c, "avg10=") {
                         sea v = reemplazar(c, "avg10=", "")
-                        si longitud(v) > 0 {
-                            retorna v
-                        }
+                        si longitud(v) > 0 { retorna v }
                     }
                     ci = ci + 1
                 }
@@ -65,7 +109,151 @@ funcion leer_psi_txt(ruta: texto, usar: entero) -> texto {
     retorna "na"
 }
 
-// 1. Cargar configuracion dinamica generada por service.sh
+funcion restaurar_cpu_stock(soporta: entero, t_min: texto, t_max: texto, t_lat: texto, bg_orig: texto) -> entero {
+    si soporta == 0 { retorna 0 }
+    sea r = escribir_archivo(RUTA_TOP_MIN, t_min)
+    r = escribir_archivo(RUTA_TOP_MAX, t_max)
+    r = escribir_archivo(RUTA_TOP_LAT, t_lat)
+    r = escribir_archivo(RUTA_BG_MAX, bg_orig)
+    retorna 1
+}
+
+funcion aplicar_cpu_perfil(soporta: entero, perfil_soc: texto, nivel_t: entero) -> texto {
+    si soporta == 0 { retorna "no_soportado" }
+    sea t_min = "10.00"
+    sea t_max = "max"
+    sea t_lat = "1"
+    sea bg_max = "50.00"
+
+    si perfil_soc == "ahorro" {
+        t_min = "0.00"
+        t_max = "75.00"
+        t_lat = "0"
+        bg_max = "30.00"
+    }
+    si perfil_soc == "juegos" {
+        t_min = "30.00"
+        t_max = "max"
+        t_lat = "1"
+        bg_max = "25.00"
+    }
+
+    si nivel_t == 1 {
+        t_min = "0.00"
+        t_max = "80.00"
+        bg_max = "30.00"
+    }
+    si nivel_t >= 2 {
+        t_min = "0.00"
+        t_max = "60.00"
+        t_lat = "0"
+        bg_max = "20.00"
+    }
+
+    sea r = escribir_archivo(RUTA_TOP_MIN, t_min)
+    r = escribir_archivo(RUTA_TOP_MAX, t_max)
+    r = escribir_archivo(RUTA_TOP_LAT, t_lat)
+    r = escribir_archivo(RUTA_BG_MAX, bg_max)
+    retorna t_min + "/" + t_max + " bg:" + bg_max
+}
+
+funcion restaurar_gpu_stock(backend: texto, dir: texto, max_opp: entero, fmin: entero, fmax: entero) -> entero {
+    si backend == "ged" {
+        sea r = escribir_archivo(dir + "/custom_upbound_gpu_freq", "0")
+        r = escribir_archivo(dir + "/custom_boost_gpu_freq", a_texto(max_opp))
+        retorna 1
+    }
+    si backend == "kgsl" {
+        si fmax > 0 {
+            sea r = escribir_archivo(dir + "/devfreq/max_freq", a_texto(fmax))
+            r = escribir_archivo(dir + "/devfreq/min_freq", a_texto(fmin))
+            retorna 1
+        }
+    }
+    si backend == "devfreq" {
+        si fmax > 0 {
+            sea r = escribir_archivo(dir + "/max_freq", a_texto(fmax))
+            r = escribir_archivo(dir + "/min_freq", a_texto(fmin))
+            retorna 1
+        }
+    }
+    retorna 0
+}
+
+funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: entero, f35: entero, f50: entero, f60: entero, f75: entero, fmax: entero, perfil_soc: texto, nivel_t: entero) -> texto {
+    si backend == "ged" {
+        sea up = 0
+        sea boost = max_opp
+
+        si perfil_soc == "ahorro" {
+            up = (max_opp * 40) / 100
+            boost = max_opp
+        }
+        si perfil_soc == "juegos" {
+            up = 0
+            boost = (max_opp * 65) / 100
+        }
+
+        si nivel_t == 1 {
+            sea up1 = (max_opp * 25) / 100
+            si up1 > up { up = up1 }
+            boost = max_opp
+        }
+        si nivel_t >= 2 {
+            sea up2 = (max_opp * 50) / 100
+            si up2 > up { up = up2 }
+            boost = max_opp
+        }
+
+        sea r = escribir_archivo(dir + "/custom_upbound_gpu_freq", a_texto(up))
+        r = escribir_archivo(dir + "/custom_boost_gpu_freq", a_texto(boost))
+        retorna "OPP " + a_texto(up) + ".." + a_texto(boost)
+    }
+
+    si backend == "kgsl" {
+        si fmax > fmin {
+            sea c_max = fmax
+            sea c_min = fmin
+            si perfil_soc == "ahorro" { si f60 > 0 { c_max = f60 } }
+            si perfil_soc == "juegos" { si f35 > 0 { c_min = f35 } }
+            si nivel_t == 1 {
+                si f75 > 0 { si f75 < c_max { c_max = f75 } }
+                c_min = fmin
+            }
+            si nivel_t >= 2 {
+                si f50 > 0 { si f50 < c_max { c_max = f50 } }
+                c_min = fmin
+            }
+            sea r = escribir_archivo(dir + "/devfreq/max_freq", a_texto(c_max))
+            r = escribir_archivo(dir + "/devfreq/min_freq", a_texto(c_min))
+            retorna a_texto(c_min / 1000000) + "-" + a_texto(c_max / 1000000) + " MHz"
+        }
+    }
+
+    si backend == "devfreq" {
+        si fmax > fmin {
+            sea c_max = fmax
+            sea c_min = fmin
+            si perfil_soc == "ahorro" { si f60 > 0 { c_max = f60 } }
+            si perfil_soc == "juegos" { si f35 > 0 { c_min = f35 } }
+            si nivel_t == 1 {
+                si f75 > 0 { si f75 < c_max { c_max = f75 } }
+                c_min = fmin
+            }
+            si nivel_t >= 2 {
+                si f50 > 0 { si f50 < c_max { c_max = f50 } }
+                c_min = fmin
+            }
+            sea r = escribir_archivo(dir + "/max_freq", a_texto(c_max))
+            r = escribir_archivo(dir + "/min_freq", a_texto(c_min))
+            retorna a_texto(c_min / 1000000) + "-" + a_texto(c_max / 1000000) + " MHz"
+        }
+    }
+
+    retorna "stock"
+}
+
+// 1. Cargar configuracion ZRAM (config.txt)
 sea ram_mb = 0
 sea disksize_mb = 0
 sea memlimit_mb = 0
@@ -112,7 +300,98 @@ si existe_archivo(RUTA_CFG) {
     }
 }
 
-// 2. Perfil activo (persistente entre reinicios)
+// 2. Cargar configuracion CPU/GPU/Termica (soc_config.txt)
+sea cpu_uclamp_ok = 0
+sea top_min_orig = "0.00"
+sea top_max_orig = "max"
+sea top_lat_orig = "1"
+sea bg_max_orig = "57.00"
+sea ruta_cpu_p0 = ""
+sea ruta_cpu_p1 = ""
+sea ruta_cpu_p2 = ""
+sea gpu_backend = "none"
+sea gpu_dir = ""
+sea gpu_max_opp = 0
+sea gpu_fmin = 0
+sea gpu_f35 = 0
+sea gpu_f50 = 0
+sea gpu_f60 = 0
+sea gpu_f75 = 0
+sea gpu_fmax = 0
+sea ruta_therm_soc = ""
+sea ruta_therm_gpu = ""
+sea ruta_therm_batt = ""
+
+si existe_archivo(RUTA_SOC_CFG) {
+    sea sraw = recortar(leer_archivo(RUTA_SOC_CFG))
+    sea sln = dividir(sraw, "\n")
+    sea sk = 0
+    mientras sk < longitud(sln) {
+        sea ln = recortar(sln[sk])
+        si empieza_con(ln, "cpu_uclamp=") {
+            sea v = reemplazar(ln, "cpu_uclamp=", "")
+            si longitud(v) > 0 { cpu_uclamp_ok = a_entero(v) }
+        }
+        si empieza_con(ln, "top_min_orig=") {
+            sea v = reemplazar(ln, "top_min_orig=", "")
+            si longitud(v) > 0 { top_min_orig = v }
+        }
+        si empieza_con(ln, "top_max_orig=") {
+            sea v = reemplazar(ln, "top_max_orig=", "")
+            si longitud(v) > 0 { top_max_orig = v }
+        }
+        si empieza_con(ln, "top_lat_orig=") {
+            sea v = reemplazar(ln, "top_lat_orig=", "")
+            si longitud(v) > 0 { top_lat_orig = v }
+        }
+        si empieza_con(ln, "bg_max_orig=") {
+            sea v = reemplazar(ln, "bg_max_orig=", "")
+            si longitud(v) > 0 { bg_max_orig = v }
+        }
+        si empieza_con(ln, "cpu_p0=") { ruta_cpu_p0 = reemplazar(ln, "cpu_p0=", "") }
+        si empieza_con(ln, "cpu_p1=") { ruta_cpu_p1 = reemplazar(ln, "cpu_p1=", "") }
+        si empieza_con(ln, "cpu_p2=") { ruta_cpu_p2 = reemplazar(ln, "cpu_p2=", "") }
+        si empieza_con(ln, "gpu_backend=") {
+            sea v = reemplazar(ln, "gpu_backend=", "")
+            si longitud(v) > 0 { gpu_backend = v }
+        }
+        si empieza_con(ln, "gpu_dir=") { gpu_dir = reemplazar(ln, "gpu_dir=", "") }
+        si empieza_con(ln, "gpu_max_opp=") {
+            sea v = reemplazar(ln, "gpu_max_opp=", "")
+            si longitud(v) > 0 { gpu_max_opp = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_fmin=") {
+            sea v = reemplazar(ln, "gpu_fmin=", "")
+            si longitud(v) > 0 { gpu_fmin = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_f35=") {
+            sea v = reemplazar(ln, "gpu_f35=", "")
+            si longitud(v) > 0 { gpu_f35 = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_f50=") {
+            sea v = reemplazar(ln, "gpu_f50=", "")
+            si longitud(v) > 0 { gpu_f50 = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_f60=") {
+            sea v = reemplazar(ln, "gpu_f60=", "")
+            si longitud(v) > 0 { gpu_f60 = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_f75=") {
+            sea v = reemplazar(ln, "gpu_f75=", "")
+            si longitud(v) > 0 { gpu_f75 = a_entero(v) }
+        }
+        si empieza_con(ln, "gpu_fmax=") {
+            sea v = reemplazar(ln, "gpu_fmax=", "")
+            si longitud(v) > 0 { gpu_fmax = a_entero(v) }
+        }
+        si empieza_con(ln, "therm_soc=") { ruta_therm_soc = reemplazar(ln, "therm_soc=", "") }
+        si empieza_con(ln, "therm_gpu=") { ruta_therm_gpu = reemplazar(ln, "therm_gpu=", "") }
+        si empieza_con(ln, "therm_batt=") { ruta_therm_batt = reemplazar(ln, "therm_batt=", "") }
+        sk = sk + 1
+    }
+}
+
+// 3. Perfiles y toggles persistentes
 sea perfil = "equilibrado"
 sea umbral_recomp = 1024
 sea enfriamiento_ms = 180000
@@ -137,12 +416,31 @@ si existe_archivo(RUTA_PERFIL) {
     }
 }
 
-sea modo_txt = "compact"
-si modo_tiered == 1 {
-    modo_txt = "tiered"
+sea soc_perfil = "diario"
+si existe_archivo(RUTA_SOC_PERFIL) {
+    sea sp = recortar(leer_archivo(RUTA_SOC_PERFIL))
+    si sp == "ahorro" { soc_perfil = "ahorro" }
+    si sp == "juegos" { soc_perfil = "juegos" }
 }
 
-// 3. Cargar token root (0600) y abrir servidor LuxNet en puerto efimero local
+sea cpu_on = 0
+si existe_archivo(RUTA_CPU_ON) {
+    si recortar(leer_archivo(RUTA_CPU_ON)) == "1" {
+        si cpu_uclamp_ok == 1 { cpu_on = 1 }
+    }
+}
+
+sea gpu_on = 0
+si existe_archivo(RUTA_GPU_ON) {
+    si recortar(leer_archivo(RUTA_GPU_ON)) == "1" {
+        si gpu_backend != "none" { gpu_on = 1 }
+    }
+}
+
+sea modo_txt = "compact"
+si modo_tiered == 1 { modo_txt = "tiered" }
+
+// 4. Token root (0600) y servidor LuxNet local
 sea token_auth = ""
 si existe_archivo(RUTA_TOKEN) {
     token_auth = recortar(leer_archivo(RUTA_TOKEN))
@@ -160,7 +458,7 @@ si srv > 0 {
     ok = escribir_archivo(RUTA_ADDR, addr_srv + "\n")
 }
 
-// 4. Maquina de estados no bloqueante (fase 0 = espera/sondeo, fase 1 = enfriando)
+// 5. Estado interno de ZRAM y SoC
 sea fase = 0
 sea pausado = 0
 sea ciclos = 0
@@ -172,13 +470,18 @@ sea huge_antes = 0
 sea estado_actual = "iniciado"
 sea proximo_tick_ms = ahora_ms() + 5000
 
+sea proximo_soc_ms = ahora_ms() + 1000
+sea nivel_termico = 0
+sea cpu_resumen = "apagado"
+sea gpu_resumen = "apagado"
+
 ok = escribir_archivo(
     RUTA_ESTADO,
-    "estado=iniciado modo=" + modo_txt + " perfil=" + perfil + " luxnet=" + addr_srv + " ciclos=0 ts_ms=" + a_texto(ahora_ms()) + "\n"
+    "estado=iniciado modo=" + modo_txt + " perfil=" + perfil + " cpu=" + a_texto(cpu_on) + " gpu=" + a_texto(gpu_on) + " luxnet=" + addr_srv + " ciclos=0 ts_ms=" + a_texto(ahora_ms()) + "\n"
 )
 
 mientras 1 == 1 {
-    // A. Atender peticiones LuxNet en vivo (timeout 1000ms = bajo consumo, respuesta inmediata)
+    // A. Atender peticiones LuxNet en vivo
     sea conn = 0
     si srv > 0 {
         conn = luxnet_aceptar(srv, 1000)
@@ -201,9 +504,7 @@ mientras 1 == 1 {
 
             sea autorizado = 0
             si longitud(token_auth) > 0 {
-                si tok_rec == token_auth {
-                    autorizado = 1
-                }
+                si tok_rec == token_auth { autorizado = 1 }
             }
 
             si autorizado == 0 {
@@ -241,15 +542,77 @@ mientras 1 == 1 {
                     }
                 }
 
+                si cmd == "cpu" {
+                    si arg == "on" {
+                        si cpu_uclamp_ok == 1 {
+                            cpu_on = 1
+                            ok = escribir_archivo(RUTA_CPU_ON, "1\n")
+                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+                            nota = "cpu_activado"
+                        } sino {
+                            nota = "cpu_no_soportado"
+                        }
+                    }
+                    si arg == "off" {
+                        cpu_on = 0
+                        ok = escribir_archivo(RUTA_CPU_ON, "0\n")
+                        sea rr = restaurar_cpu_stock(cpu_uclamp_ok, top_min_orig, top_max_orig, top_lat_orig, bg_max_orig)
+                        cpu_resumen = "apagado"
+                        nota = "cpu_restaurado"
+                    }
+                }
+
+                si cmd == "gpu" {
+                    si arg == "on" {
+                        si gpu_backend != "none" {
+                            gpu_on = 1
+                            ok = escribir_archivo(RUTA_GPU_ON, "1\n")
+                            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+                            nota = "gpu_activado"
+                        } sino {
+                            nota = "gpu_no_soportado"
+                        }
+                    }
+                    si arg == "off" {
+                        gpu_on = 0
+                        ok = escribir_archivo(RUTA_GPU_ON, "0\n")
+                        sea rr = restaurar_gpu_stock(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_fmax)
+                        gpu_resumen = "apagado"
+                        nota = "gpu_restaurado"
+                    }
+                }
+
+                si cmd == "soc" {
+                    si arg == "ahorro" {
+                        soc_perfil = "ahorro"
+                        ok = escribir_archivo(RUTA_SOC_PERFIL, "ahorro\n")
+                        nota = "soc_ahorro"
+                    }
+                    si arg == "diario" {
+                        soc_perfil = "diario"
+                        ok = escribir_archivo(RUTA_SOC_PERFIL, "diario\n")
+                        nota = "soc_diario"
+                    }
+                    si arg == "juegos" {
+                        soc_perfil = "juegos"
+                        ok = escribir_archivo(RUTA_SOC_PERFIL, "juegos\n")
+                        nota = "soc_juegos"
+                    }
+                    si cpu_on == 1 {
+                        cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+                    }
+                    si gpu_on == 1 {
+                        gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+                    }
+                }
+
                 si cmd == "compactar" {
                     sea m1_mb = leer_col_mm(RUTA_MM, 2) / 1048576
                     ok = escribir_archivo(RUTA_COMPACT, "1")
                     sea m2_mb = leer_col_mm(RUTA_MM, 2) / 1048576
                     sea ah_m = m1_mb - m2_mb
                     ultimo_ahorro_mb = ah_m
-                    si ah_m > 0 {
-                        ahorro_total_mb = ahorro_total_mb + ah_m
-                    }
+                    si ah_m > 0 { ahorro_total_mb = ahorro_total_mb + ah_m }
                     nota = "compactado_" + a_texto(ah_m) + "mb"
                 }
 
@@ -271,7 +634,7 @@ mientras 1 == 1 {
                     nota = "reanudado"
                 }
 
-                // Lectura en vivo para la respuesta JSON
+                // Telemetria ZRAM + CPU + GPU en vivo
                 sea v_orig_mb = leer_col_mm(RUTA_MM, 0) / 1048576
                 sea v_compr_mb = leer_col_mm(RUTA_MM, 1) / 1048576
                 sea v_mem_mb = leer_col_mm(RUTA_MM, 2) / 1048576
@@ -281,8 +644,32 @@ mientras 1 == 1 {
                 sea resta_s = (proximo_tick_ms - ahora_ms()) / 1000
                 si resta_s < 0 { resta_s = 0 }
 
+                sea t_soc_c = leer_temp_mc(ruta_therm_soc) / 100
+                sea t_gpu_c = leer_temp_mc(ruta_therm_gpu) / 100
+                sea t_bat_c = leer_temp_mc(ruta_therm_batt) / 100
+                sea c_p0 = leer_entero_simple(ruta_cpu_p0) / 1000
+                sea c_p1 = leer_entero_simple(ruta_cpu_p1) / 1000
+                sea c_p2 = leer_entero_simple(ruta_cpu_p2) / 1000
+
+                sea g_mhz = 0
+                sea g_load = 0
+                si gpu_backend == "ged" {
+                    sea g_khz = leer_col_mm(gpu_dir + "/current_freqency", 1)
+                    si g_khz <= 0 { g_khz = leer_col_mm(gpu_dir + "/current_freqency", 0) }
+                    g_mhz = g_khz / 1000
+                    g_load = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
+                }
+                si gpu_backend == "kgsl" {
+                    g_mhz = leer_entero_simple(gpu_dir + "/devfreq/cur_freq") / 1000000
+                    g_load = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage")
+                }
+                si gpu_backend == "devfreq" {
+                    g_mhz = leer_entero_simple(gpu_dir + "/cur_freq") / 1000000
+                    g_load = 0
+                }
+
                 sea j = "{\"ok\":true"
-                j = j + ",\"version\":\"v1.2.0\""
+                j = j + ",\"version\":\"v1.3.0\""
                 j = j + ",\"estado\":\"" + estado_actual + "\""
                 j = j + ",\"modo\":\"" + modo_txt + "\""
                 j = j + ",\"perfil\":\"" + perfil + "\""
@@ -301,6 +688,22 @@ mientras 1 == 1 {
                 j = j + ",\"ultimo_ahorro_mb\":" + a_texto(ultimo_ahorro_mb)
                 j = j + ",\"ahorro_total_mb\":" + a_texto(ahorro_total_mb)
                 j = j + ",\"prox_evento_s\":" + a_texto(resta_s)
+                j = j + ",\"cpu_ok\":" + a_texto(cpu_uclamp_ok)
+                j = j + ",\"cpu_on\":" + a_texto(cpu_on)
+                j = j + ",\"cpu_resumen\":\"" + cpu_resumen + "\""
+                j = j + ",\"cpu_p0_mhz\":" + a_texto(c_p0)
+                j = j + ",\"cpu_p1_mhz\":" + a_texto(c_p1)
+                j = j + ",\"cpu_p2_mhz\":" + a_texto(c_p2)
+                j = j + ",\"gpu_backend\":\"" + gpu_backend + "\""
+                j = j + ",\"gpu_on\":" + a_texto(gpu_on)
+                j = j + ",\"gpu_resumen\":\"" + gpu_resumen + "\""
+                j = j + ",\"gpu_mhz\":" + a_texto(g_mhz)
+                j = j + ",\"gpu_load\":" + a_texto(g_load)
+                j = j + ",\"soc_perfil\":\"" + soc_perfil + "\""
+                j = j + ",\"nivel_termico\":" + a_texto(nivel_termico)
+                j = j + ",\"temp_soc_d\":" + a_texto(t_soc_c)
+                j = j + ",\"temp_gpu_d\":" + a_texto(t_gpu_c)
+                j = j + ",\"temp_batt_d\":" + a_texto(t_bat_c)
                 j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
                 j = j + ",\"luxnet_id\":\"" + mi_id + "\""
                 j = j + ",\"nota\":\"" + nota + "\"}"
@@ -311,8 +714,53 @@ mientras 1 == 1 {
         ok = luxnet_cerrar(conn)
     }
 
-    // B. Avanzar maquina de estados del gobernador ZRAM cuando venza el temporizador
+    // B. Tick del gobernador CPU/GPU + freno termico escalonado (cada 5s)
     sea t_ahora = ahora_ms()
+    si t_ahora >= proximo_soc_ms {
+        proximo_soc_ms = t_ahora + SOC_TICK_MS
+
+        sea soc_mc = leer_temp_mc(ruta_therm_soc)
+        sea gpu_mc = leer_temp_mc(ruta_therm_gpu)
+        sea bat_mc = leer_temp_mc(ruta_therm_batt)
+        si gpu_mc == 0 { gpu_mc = soc_mc }
+
+        sea pico_silicio = soc_mc
+        si gpu_mc > pico_silicio { pico_silicio = gpu_mc }
+
+        si nivel_termico == 0 {
+            si pico_silicio >= 75000 { nivel_termico = 1 }
+            si bat_mc >= 42000 { nivel_termico = 1 }
+            si pico_silicio >= 83000 { nivel_termico = 2 }
+            si bat_mc >= 44500 { nivel_termico = 2 }
+        } sino {
+            si nivel_termico == 1 {
+                si pico_silicio >= 83000 { nivel_termico = 2 }
+                si bat_mc >= 44500 { nivel_termico = 2 }
+                si nivel_termico == 1 {
+                    si pico_silicio <= 70000 {
+                        si bat_mc <= 40500 {
+                            nivel_termico = 0
+                        }
+                    }
+                }
+            } sino {
+                si pico_silicio <= 79000 {
+                    si bat_mc <= 43000 {
+                        nivel_termico = 1
+                    }
+                }
+            }
+        }
+
+        si cpu_on == 1 {
+            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+        }
+        si gpu_on == 1 {
+            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+        }
+    }
+
+    // C. Maquina de estados del gobernador ZRAM
     si t_ahora >= proximo_tick_ms {
         si pausado == 1 {
             estado_actual = "pausado"
@@ -324,9 +772,7 @@ mientras 1 == 1 {
                 sea huge_p = leer_col_mm(RUTA_MM, 7)
                 sea psi_txt = leer_psi_txt(RUTA_PSI, usar_psi)
                 sea psi_val = 0.0
-                si psi_txt != "na" {
-                    psi_val = a_decimal(psi_txt)
-                }
+                si psi_txt != "na" { psi_val = a_decimal(psi_txt) }
 
                 si mem_mb >= umbral_mb {
                     si psi_val < psi_max {
@@ -376,12 +822,9 @@ mientras 1 == 1 {
                     ok = escribir_archivo(RUTA_ESTADO, msg_r)
                 }
             } sino {
-                // Fase 1 completada: revalidar PSI y ejecutar recompress + compact
                 sea psi_post_txt = leer_psi_txt(RUTA_PSI, usar_psi)
                 sea psi_post = 0.0
-                si psi_post_txt != "na" {
-                    psi_post = a_decimal(psi_post_txt)
-                }
+                si psi_post_txt != "na" { psi_post = a_decimal(psi_post_txt) }
 
                 si psi_post < psi_max {
                     sea cmd_r = "type=idle"
@@ -397,9 +840,7 @@ mientras 1 == 1 {
                     sea huge2_p = leer_col_mm(RUTA_MM, 7)
                     sea ahorro_mb = mem_antes_mb - mem2_mb
                     ultimo_ahorro_mb = ahorro_mb
-                    si ahorro_mb > 0 {
-                        ahorro_total_mb = ahorro_total_mb + ahorro_mb
-                    }
+                    si ahorro_mb > 0 { ahorro_total_mb = ahorro_total_mb + ahorro_mb }
 
                     fase = 0
                     estado_actual = "ok"

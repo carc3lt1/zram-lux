@@ -6,23 +6,16 @@
   <title>ZRAM Lux</title>
   <style>
     :root {
-      --bg: #0b0e14;
-      --card: #131924;
-      --border: #232d3f;
-      --txt: #e6edf3;
-      --muted: #8b9bb4;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --err: #ef4444;
+      --bg: #0b0e14; --card: #131924; --border: #232d3f;
+      --txt: #e6edf3; --muted: #8b9bb4; --accent: #38bdf8;
+      --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
       padding: calc(env(safe-area-inset-top, 16px) + 14px) 14px calc(env(safe-area-inset-bottom, 16px) + 18px);
       font-family: system-ui, -apple-system, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--txt);
+      background: var(--bg); color: var(--txt);
     }
     .wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
     .hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -31,15 +24,16 @@
     .pill {
       font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
       background: #1a2433; border: 1px solid var(--border); color: var(--accent);
-      text-transform: uppercase; letter-spacing: 0.04em;
+      text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
     }
     .pill.ok { color: var(--ok); border-color: #1f4d32; background: #102419; }
     .pill.warn { color: var(--warn); border-color: #543b14; background: #261b0b; }
     .pill.err { color: var(--err); border-color: #5b1d1d; background: #291111; }
-    .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 14px;
-    }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tab-btn { padding: 10px; border-radius: 12px; font-size: 13px; font-weight: 700; }
+    .panel { display: none; flex-direction: column; gap: 12px; }
+    .panel.show { display: flex; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
     .card-t { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
     .hero { display: flex; justify-content: space-between; align-items: baseline; }
     .big { font-size: 26px; font-weight: 700; }
@@ -48,6 +42,7 @@
     .bar-fg { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width .35s ease; }
     .row-sm { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
     .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .stat-v { font-size: 19px; font-weight: 700; margin-top: 2px; }
     .stat-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
     .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -58,10 +53,12 @@
     }
     button:active { transform: scale(0.98); }
     button.active { background: #112b3d; border-color: var(--accent); color: var(--accent); }
+    button.on { background: #102419; border-color: #1f6b3e; color: #4ade80; }
     button.primary { background: #133247; border-color: #2c6d94; color: #7dd3fc; }
-    button:disabled { opacity: 0.5; }
+    button:disabled { opacity: 0.45; }
     .p-desc { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tog-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .foot { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.5; word-break: break-all; }
     .toast {
       position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
@@ -76,65 +73,134 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.2.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.3.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
     </div>
 
-    <div class="card">
-      <div class="card-t">Uso físico de ZRAM vs. techo mem_limit</div>
-      <div class="hero">
-        <div class="big"><span id="memMb">--</span> <span style="font-size:14px;color:var(--muted)">/ <span id="limitMb">--</span> MiB</span></div>
-        <div class="ratio" id="ratioTxt">--x</div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tabZramBtn" onclick="verTab('zram')">ZRAM</button>
+      <button class="tab-btn" id="tabSocBtn" onclick="verTab('soc')">CPU / GPU</button>
+    </div>
+
+    <!-- PANEL ZRAM -->
+    <div class="panel show" id="panelZram">
+      <div class="card">
+        <div class="card-t">Uso físico de ZRAM vs. techo mem_limit</div>
+        <div class="hero">
+          <div class="big"><span id="memMb">--</span> <span style="font-size:14px;color:var(--muted)">/ <span id="limitMb">--</span> MiB</span></div>
+          <div class="ratio" id="ratioTxt">--x</div>
+        </div>
+        <div class="bar-bg"><div class="bar-fg" id="barFg"></div></div>
+        <div class="row-sm">
+          <span>Datos lógicos: <b id="origMb">--</b> MiB</span>
+          <span>Modo: <b id="modoTxt">--</b></span>
+        </div>
       </div>
-      <div class="bar-bg"><div class="bar-fg" id="barFg"></div></div>
-      <div class="row-sm">
-        <span>Datos lógicos: <b id="origMb">--</b> MiB</span>
-        <span>Modo: <b id="modoTxt">--</b></span>
+
+      <div class="grid">
+        <div class="card">
+          <div class="card-t">Ahorro de RAM</div>
+          <div class="stat-v" id="ahorroUlt">-- MiB</div>
+          <div class="stat-s">Acumulado: <span id="ahorroTot">--</span> MiB</div>
+        </div>
+        <div class="card">
+          <div class="card-t">Presión PSI (avg10)</div>
+          <div class="stat-v" id="psiVal">--</div>
+          <div class="stat-s">Próximo ciclo: <span id="proxS">--</span> s</div>
+        </div>
+        <div class="card">
+          <div class="card-t">Páginas Huge</div>
+          <div class="stat-v" id="hugeVal">--</div>
+          <div class="stat-s">≈ <span id="hugeMb">--</span> MiB incompresibles</div>
+        </div>
+        <div class="card">
+          <div class="card-t">Ciclos ZSTD</div>
+          <div class="stat-v" id="ciclosVal">--</div>
+          <div class="stat-s">Umbral: <span id="umbralRecomp">--</span> B</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-t">Perfil ZRAM en caliente</div>
+        <div class="seg">
+          <button id="btnSuave" onclick="enviar('perfil','suave')">Suave</button>
+          <button id="btnEq" onclick="enviar('perfil','equilibrado')">Equilibrado</button>
+          <button id="btnAgr" onclick="enviar('perfil','agresivo')">Agresivo</button>
+        </div>
+        <div class="p-desc" id="perfilDesc">Equilibrado: threshold 1024 B · enfriamiento 180 s · freno PSI 5.0</div>
+      </div>
+
+      <div class="card">
+        <div class="card-t">Acciones rápidas ZRAM</div>
+        <div class="actions">
+          <button class="primary" onclick="enviar('compactar','')">Compactar ahora</button>
+          <button id="btnPausa" onclick="togglePausa()">Pausar</button>
+        </div>
       </div>
     </div>
 
-    <div class="grid">
+    <!-- PANEL CPU / GPU -->
+    <div class="panel" id="panelSoc">
       <div class="card">
-        <div class="card-t">Ahorro de RAM</div>
-        <div class="stat-v" id="ahorroUlt">-- MiB</div>
-        <div class="stat-s">Acumulado: <span id="ahorroTot">--</span> MiB</div>
+        <div class="tog-row" style="margin-bottom:10px">
+          <div class="card-t" style="margin:0">Térmica en vivo</div>
+          <div class="pill ok" id="thermPill">normal</div>
+        </div>
+        <div class="grid3">
+          <div>
+            <div class="stat-s">SoC</div>
+            <div class="stat-v" id="tSoc">--°C</div>
+          </div>
+          <div>
+            <div class="stat-s">GPU</div>
+            <div class="stat-v" id="tGpu">--°C</div>
+          </div>
+          <div>
+            <div class="stat-s">Batería</div>
+            <div class="stat-v" id="tBat">--°C</div>
+          </div>
+        </div>
       </div>
-      <div class="card">
-        <div class="card-t">Presión PSI (avg10)</div>
-        <div class="stat-v" id="psiVal">--</div>
-        <div class="stat-s">Próximo ciclo: <span id="proxS">--</span> s</div>
-      </div>
-      <div class="card">
-        <div class="card-t">Páginas Huge</div>
-        <div class="stat-v" id="hugeVal">--</div>
-        <div class="stat-s">≈ <span id="hugeMb">--</span> MiB incompresibles</div>
-      </div>
-      <div class="card">
-        <div class="card-t">Ciclos ZSTD</div>
-        <div class="stat-v" id="ciclosVal">--</div>
-        <div class="stat-s">Umbral: <span id="umbralRecomp">--</span> B</div>
-      </div>
-    </div>
 
-    <div class="card">
-      <div class="card-t">Perfil en caliente (sin reiniciar)</div>
-      <div class="seg">
-        <button id="btnSuave" onclick="enviar('perfil','suave')">Suave</button>
-        <button id="btnEq" onclick="enviar('perfil','equilibrado')">Equilibrado</button>
-        <button id="btnAgr" onclick="enviar('perfil','agresivo')">Agresivo</button>
+      <div class="card">
+        <div class="tog-row">
+          <div>
+            <div class="card-t" style="margin-bottom:2px">Gobernador CPU (EAS UCLAMP)</div>
+            <div class="stat-s" id="cpuInfo">--</div>
+          </div>
+          <button id="btnCpu" onclick="toggleCpu()">--</button>
+        </div>
+        <div class="grid3" style="margin-top:10px">
+          <div><div class="stat-s">Clúster 0</div><div class="stat-v" style="font-size:15px" id="cP0">-- MHz</div></div>
+          <div><div class="stat-s">Clúster 1</div><div class="stat-v" style="font-size:15px" id="cP1">-- MHz</div></div>
+          <div><div class="stat-s">Clúster 2</div><div class="stat-v" style="font-size:15px" id="cP2">-- MHz</div></div>
+        </div>
       </div>
-      <div class="p-desc" id="perfilDesc">
-        Equilibrado: threshold 1024 B · enfriamiento 180 s · freno PSI 5.0
-      </div>
-    </div>
 
-    <div class="card">
-      <div class="card-t">Acciones rápidas por LuxNet</div>
-      <div class="actions">
-        <button class="primary" onclick="enviar('compactar','')">Compactar ahora</button>
-        <button id="btnPausa" onclick="togglePausa()">Pausar</button>
+      <div class="card">
+        <div class="tog-row">
+          <div>
+            <div class="card-t" style="margin-bottom:2px">Gobernador GPU (<span id="gpuBack">--</span>)</div>
+            <div class="stat-s" id="gpuInfo">--</div>
+          </div>
+          <button id="btnGpu" onclick="toggleGpu()">--</button>
+        </div>
+        <div class="grid" style="margin-top:10px">
+          <div><div class="stat-s">Frecuencia GPU</div><div class="stat-v" style="font-size:17px" id="gMhz">-- MHz</div></div>
+          <div><div class="stat-s">Carga GPU</div><div class="stat-v" style="font-size:17px" id="gLoad">--%</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-t">Perfil CPU / GPU en caliente</div>
+        <div class="seg">
+          <button id="btnSocAh" onclick="enviar('soc','ahorro')">Ahorro</button>
+          <button id="btnSocDi" onclick="enviar('soc','diario')">Diario</button>
+          <button id="btnSocJu" onclick="enviar('soc','juegos')">Juegos</button>
+        </div>
+        <div class="p-desc" id="socDesc">Diario: UCLAMP 10%/max · GPU libre con freno térmico progresivo</div>
       </div>
     </div>
 
@@ -150,12 +216,25 @@
     const CTL = '/data/adb/modules/zram_lux/bin/zram-ctl';
     let ocupado = false;
     let estaPausado = 0;
+    let cpuOn = 0, gpuOn = 0;
 
     const DESCS = {
       suave: 'Suave: threshold 2048 B · enfriamiento 300 s · freno PSI 3.0 (mínima CPU)',
       equilibrado: 'Equilibrado: threshold 1024 B · enfriamiento 180 s · freno PSI 5.0',
       agresivo: 'Agresivo: threshold 512 B · enfriamiento 90 s · freno PSI 8.0 (máxima densidad)'
     };
+    const SOC_DESCS = {
+      ahorro: 'Ahorro: UCLAMP top-app máx 75% · GPU recortada 40% para menor calor y batería',
+      diario: 'Diario: UCLAMP 10%/max · GPU libre con recorte térmico escalonado desde 75°C / 42°C bat.',
+      juegos: 'Juegos: UCLAMP piso 30% + piso GPU moderado para FPS estables (se relaja si sube la temperatura)'
+    };
+
+    function verTab(t) {
+      document.getElementById('panelZram').classList.toggle('show', t === 'zram');
+      document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
+      document.getElementById('tabZramBtn').classList.toggle('active', t === 'zram');
+      document.getElementById('tabSocBtn').classList.toggle('active', t === 'soc');
+    }
 
     function toast(msg) {
       const el = document.getElementById('toast');
@@ -176,13 +255,13 @@
           if (errno === 0) resolve((stdout || '').trim());
           else reject(new Error((stderr || stdout || ('errno ' + errno)).trim()));
         };
-        try {
-          window.ksu.exec(cmd, '{}', cb);
-        } catch (e) {
-          delete window[cb];
-          reject(e);
-        }
+        try { window.ksu.exec(cmd, '{}', cb); }
+        catch (e) { delete window[cb]; reject(e); }
       });
+    }
+
+    function fmtTemp(d) {
+      return d > 0 ? (d / 10).toFixed(1) + '°C' : '--';
     }
 
     function pintar(d) {
@@ -193,7 +272,7 @@
         d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
       );
 
-      document.getElementById('ver').textContent = d.version || 'v1.2.0';
+      document.getElementById('ver').textContent = d.version || 'v1.3.0';
       document.getElementById('memMb').textContent = d.mem_mb;
       document.getElementById('limitMb').textContent = d.memlimit_mb;
       document.getElementById('origMb').textContent = d.orig_mb;
@@ -201,9 +280,7 @@
 
       const pct = d.memlimit_mb > 0 ? Math.min(100, (d.mem_mb / d.memlimit_mb) * 100) : 0;
       document.getElementById('barFg').style.width = pct.toFixed(1) + '%';
-
-      const ratio = d.mem_mb > 0 ? (d.orig_mb / d.mem_mb).toFixed(2) + 'x' : '0.00x';
-      document.getElementById('ratioTxt').textContent = ratio;
+      document.getElementById('ratioTxt').textContent = d.mem_mb > 0 ? (d.orig_mb / d.mem_mb).toFixed(2) + 'x' : '0.00x';
 
       const signo = d.ultimo_ahorro_mb > 0 ? '+' : '';
       document.getElementById('ahorroUlt').textContent = signo + d.ultimo_ahorro_mb + ' MiB';
@@ -224,6 +301,42 @@
 
       estaPausado = d.pausado ? 1 : 0;
       document.getElementById('btnPausa').textContent = estaPausado ? 'Reanudar' : 'Pausar';
+
+      // CPU / GPU
+      document.getElementById('tSoc').textContent = fmtTemp(d.temp_soc_d);
+      document.getElementById('tGpu').textContent = d.temp_gpu_d > 0 ? fmtTemp(d.temp_gpu_d) : (d.gpu_backend && d.gpu_backend !== 'none' ? 'reposo' : '--');
+      document.getElementById('tBat').textContent = fmtTemp(d.temp_batt_d);
+
+      const tp = document.getElementById('thermPill');
+      if (d.nivel_termico >= 2) { tp.textContent = 'térmico N2'; tp.className = 'pill err'; }
+      else if (d.nivel_termico === 1) { tp.textContent = 'térmico N1'; tp.className = 'pill warn'; }
+      else { tp.textContent = 'normal'; tp.className = 'pill ok'; }
+
+      cpuOn = d.cpu_on ? 1 : 0;
+      const bCpu = document.getElementById('btnCpu');
+      bCpu.disabled = !d.cpu_ok;
+      bCpu.textContent = !d.cpu_ok ? 'N/A' : (cpuOn ? 'Activo' : 'Apagado');
+      bCpu.className = cpuOn ? 'on' : '';
+      document.getElementById('cpuInfo').textContent = d.cpu_resumen || 'apagado';
+      document.getElementById('cP0').textContent = d.cpu_p0_mhz ? (d.cpu_p0_mhz + ' MHz') : '--';
+      document.getElementById('cP1').textContent = d.cpu_p1_mhz ? (d.cpu_p1_mhz + ' MHz') : '--';
+      document.getElementById('cP2').textContent = d.cpu_p2_mhz ? (d.cpu_p2_mhz + ' MHz') : '--';
+
+      gpuOn = d.gpu_on ? 1 : 0;
+      const gOk = d.gpu_backend && d.gpu_backend !== 'none';
+      const bGpu = document.getElementById('btnGpu');
+      bGpu.disabled = !gOk;
+      bGpu.textContent = !gOk ? 'N/A' : (gpuOn ? 'Activo' : 'Apagado');
+      bGpu.className = gpuOn ? 'on' : '';
+      document.getElementById('gpuBack').textContent = d.gpu_backend || 'none';
+      document.getElementById('gpuInfo').textContent = d.gpu_resumen || 'apagado';
+      document.getElementById('gMhz').textContent = d.gpu_mhz ? (d.gpu_mhz + ' MHz') : '--';
+      document.getElementById('gLoad').textContent = d.gpu_backend === 'devfreq' ? '--' : (d.gpu_load + '%');
+
+      document.getElementById('btnSocAh').classList.toggle('active', d.soc_perfil === 'ahorro');
+      document.getElementById('btnSocDi').classList.toggle('active', d.soc_perfil === 'diario');
+      document.getElementById('btnSocJu').classList.toggle('active', d.soc_perfil === 'juegos');
+      document.getElementById('socDesc').textContent = SOC_DESCS[d.soc_perfil] || '';
     }
 
     async function enviar(cmd, arg, silencioso) {
@@ -234,9 +347,7 @@
         const out = await ksuExec(full);
         const idx = out.indexOf('{');
         const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
-        if (!json.ok) {
-          throw new Error(json.error || 'Error LuxNet');
-        }
+        if (!json.ok) throw new Error(json.error || 'Error LuxNet');
         pintar(json);
         if (!silencioso && json.nota) toast('Listo: ' + json.nota);
       } catch (e) {
@@ -249,12 +360,12 @@
       }
     }
 
-    function togglePausa() {
-      enviar(estaPausado ? 'reanudar' : 'pausar', '');
-    }
+    function togglePausa() { enviar(estaPausado ? 'reanudar' : 'pausar', ''); }
+    function toggleCpu() { enviar('cpu', cpuOn ? 'off' : 'on'); }
+    function toggleGpu() { enviar('gpu', gpuOn ? 'off' : 'on'); }
 
     enviar('estado', '', true);
-    setInterval(() => enviar('estado', '', true), 4000);
+    setInterval(() => enviar('estado', '', true), 3500);
   </script>
 </body>
 </html>

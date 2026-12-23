@@ -2,7 +2,7 @@
 SKIPUNZIP=0
 
 ui_print "========================================="
-ui_print "  ZRAM Lux v1.2.0 — Instalador Dual"
+ui_print "  ZRAM Lux v1.3.0 — ZRAM + CPU + GPU"
 ui_print "========================================="
 
 if [ -n "$API" ] && [ "$API" -lt 34 ]; then
@@ -28,17 +28,28 @@ mem_mb=$((mem_kb / 1024))
 ui_print "- RAM detectada: ${mem_mb} MiB"
 
 if [ -w /sys/block/zram0/recomp_algorithm ] && grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null; then
-  ui_print "- Kernel compatible con ZRAM Multi-Comp (LZ4 caliente + ZSTD frio)"
+  ui_print "- ZRAM: Multi-Comp LZ4 + ZSTD disponible"
 else
-  ui_print "- Kernel sin Multi-Comp/ZSTD (modo seguro: mem_limit + compactacion)"
+  ui_print "- ZRAM: Modo seguro (mem_limit + compactacion)"
 fi
 
-elegir_modo_root() {
-  ui_print " "
-  ui_print "Selecciona el tipo de root (espera 15s):"
-  ui_print "  [Volumen +] Root nativo / permanente (activar al reiniciar)"
-  ui_print "  [Volumen -] Root temporal (activar ahora mismo sin reiniciar)"
+if [ -w /dev/cpuctl/top-app/cpu.uclamp.min ]; then
+  ui_print "- CPU: EAS UCLAMP disponible"
+else
+  ui_print "- CPU: UCLAMP no detectado (se omitira)"
+fi
 
+if [ -w /sys/kernel/ged/hal/custom_upbound_gpu_freq ]; then
+  ui_print "- GPU: Backend MediaTek GED detectado"
+elif [ -w /sys/class/kgsl/kgsl-3d0/devfreq/max_freq ]; then
+  ui_print "- GPU: Backend Adreno KGSL detectado"
+elif ls /sys/class/devfreq/*gpu*/max_freq /sys/class/devfreq/*mali*/max_freq >/dev/null 2>&1; then
+  ui_print "- GPU: Backend devfreq generico detectado"
+else
+  ui_print "- GPU: Sin backend escribible (solo telemetria/omitido)"
+fi
+
+leer_tecla_vol() {
   local key_file="/dev/tmp_zram_key_$$"
   rm -f "$key_file"
 
@@ -48,11 +59,11 @@ elegir_modo_root() {
       (timeout 15 getevent -ql 2>/dev/null || getevent -ql 2>/dev/null) | while IFS= read -r line; do
         case "$line" in
           *KEY_VOLUMEUP*DOWN*)
-            echo "nativo" > "$key_file"
+            echo "up" > "$key_file"
             break
             ;;
           *KEY_VOLUMEDOWN*DOWN*)
-            echo "temporal" > "$key_file"
+            echo "down" > "$key_file"
             break
             ;;
         esac
@@ -72,20 +83,44 @@ elegir_modo_root() {
     kill "$listener_pid" 2>/dev/null
   fi
 
-  local sel
-  sel=$(cat "$key_file" 2>/dev/null)
+  TECLA_SEL=$(cat "$key_file" 2>/dev/null)
   rm -f "$key_file"
-
-  if [ "$sel" = "temporal" ]; then
-    MODO_ROOT="temporal"
-  else
-    MODO_ROOT="nativo"
-  fi
+  [ -z "$TECLA_SEL" ] && TECLA_SEL="up"
 }
 
-MODO_ROOT="nativo"
-elegir_modo_root
-echo "root_mode=$MODO_ROOT" > "$MODPATH/install_mode.txt"
+ui_print " "
+ui_print "[1/2] Selecciona el tipo de root (15s):"
+ui_print "  [Volumen +] Root nativo / permanente (activar al reiniciar)"
+ui_print "  [Volumen -] Root temporal (activar ahora mismo sin reiniciar)"
+leer_tecla_vol
+if [ "$TECLA_SEL" = "down" ]; then
+  MODO_ROOT="temporal"
+  ui_print "  -> Root temporal seleccionado"
+else
+  MODO_ROOT="nativo"
+  ui_print "  -> Root nativo seleccionado"
+fi
+
+# Pausa breve para que soltar la tecla anterior no dispare la segunda pregunta
+sleep 1
+
+ui_print " "
+ui_print "[2/2] Modulos opcionales de CPU y GPU (15s):"
+ui_print "  [Volumen +] Activar CPU + GPU en perfil Diario (recomendado)"
+ui_print "  [Volumen -] Solo ZRAM (CPU/GPU apagados; activables en WebUI)"
+leer_tecla_vol
+if [ "$TECLA_SEL" = "down" ]; then
+  SOC_ACTIVO=0
+  ui_print "  -> Solo ZRAM (CPU y GPU apagados por defecto)"
+else
+  SOC_ACTIVO=1
+  ui_print "  -> ZRAM + CPU + GPU activos (perfil Diario)"
+fi
+
+printf 'root_mode=%s\nsoc_activo=%s\n' "$MODO_ROOT" "$SOC_ACTIVO" > "$MODPATH/install_mode.txt"
+printf '%s\n' "$SOC_ACTIVO" > "$MODPATH/cpu_on.txt"
+printf '%s\n' "$SOC_ACTIVO" > "$MODPATH/gpu_on.txt"
+printf 'diario\n' > "$MODPATH/soc_perfil.txt"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/bin/lux" 0 0 0755
@@ -95,7 +130,7 @@ set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
 if [ "$MODO_ROOT" = "temporal" ]; then
   ui_print " "
-  ui_print "-> Modo seleccionado: ROOT TEMPORAL (activacion en caliente)"
+  ui_print "-> Aplicando en modo ROOT TEMPORAL (en caliente)..."
 
   ACTIVO="/data/adb/modules/zram_lux"
   if [ "$MODPATH" != "$ACTIVO" ]; then
@@ -120,10 +155,7 @@ TMPEOF
   nohup /system/bin/sh "$ACTIVO/service.sh" --ahora </dev/null >/dev/null 2>&1 &
   sleep 2
   ui_print "- Listo. NO necesitas reiniciar."
-  ui_print "- Si reinicias y reactivas root temporal, corre:"
-  ui_print "  su -c /data/local/tmp/zram-lux-activar.sh"
 else
   ui_print " "
-  ui_print "-> Modo seleccionado: ROOT NATIVO (permanente)"
-  ui_print "- Instalacion completa. Reinicia para activar ZRAM Lux."
+  ui_print "-> Instalacion completa (Root nativo). Reinicia para activar."
 fi

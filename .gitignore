@@ -11,3 +11,8 @@ luxnet.addr
 token
 cmd.req
 perfil.txt
+soc_config.txt
+soc_perfil.txt
+cpu_on.txt
+gpu_on.txt
+install_mode.txt

@@ -173,7 +173,152 @@ if [ ! -s "$MOD/token" ]; then
 fi
 rm -f "$MOD/luxnet.addr" "$MOD/cmd.req"
 
+detectar_soc() {
+  local SOC_CFG="$MOD/soc_config.txt"
+  local cpu_uclamp=0
+  local top_min_orig="0.00" top_max_orig="max" top_lat_orig="1" bg_max_orig="57.00"
+
+  local STOCK_F="/dev/.zram_lux_stock"
+  if [ -w /dev/cpuctl/top-app/cpu.uclamp.min ] && [ -w /dev/cpuctl/background/cpu.uclamp.max ]; then
+    cpu_uclamp=1
+    if [ -r "$STOCK_F" ]; then
+      . "$STOCK_F"
+    else
+      v=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null); [ -n "$v" ] && top_min_orig="$v"
+      v=$(cat /dev/cpuctl/top-app/cpu.uclamp.max 2>/dev/null); [ -n "$v" ] && top_max_orig="$v"
+      v=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null); [ -n "$v" ] && top_lat_orig="$v"
+      v=$(cat /dev/cpuctl/background/cpu.uclamp.max 2>/dev/null); [ -n "$v" ] && bg_max_orig="$v"
+      printf 'top_min_orig=%s\ntop_max_orig=%s\ntop_lat_orig=%s\nbg_max_orig=%s\n' \
+        "$top_min_orig" "$top_max_orig" "$top_lat_orig" "$bg_max_orig" > "$STOCK_F"
+    fi
+  fi
+
+  local cpu_p0="" cpu_p1="" cpu_p2="" idx=0
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -r "$p/scaling_cur_freq" ] || continue
+    real_p=$(readlink -f "$p/scaling_cur_freq" 2>/dev/null || echo "$p/scaling_cur_freq")
+    case "$idx" in
+      0) cpu_p0="$real_p" ;;
+      1) cpu_p1="$real_p" ;;
+      2) cpu_p2="$real_p" ;;
+    esac
+    idx=$((idx + 1))
+  done
+
+  # Elige la frecuencia real exacta mas cercana al porcentaje objetivo en una tabla ordenada
+  elegir_freq_pct() {
+    local lista="$1" pct="$2"
+    set -- $lista
+    local n=$#
+    [ "$n" -eq 0 ] && { echo 0; return; }
+    local pos=$(( (n - 1) * pct / 100 + 1 ))
+    [ "$pos" -lt 1 ] && pos=1
+    [ "$pos" -gt "$n" ] && pos=$n
+    eval "echo \${$pos}"
+  }
+
+  local gpu_backend="none" gpu_dir="" gpu_max_opp=0
+  local gpu_fmin=0 gpu_f35=0 gpu_f50=0 gpu_f60=0 gpu_f75=0 gpu_fmax=0
+  local freqs=""
+
+  if [ -w /sys/kernel/ged/hal/custom_upbound_gpu_freq ] && [ -w /sys/kernel/ged/hal/custom_boost_gpu_freq ]; then
+    gpu_backend="ged"
+    gpu_dir="/sys/kernel/ged/hal"
+    cnt=$(cat /sys/kernel/ged/hal/total_gpu_freq_level_count 2>/dev/null)
+    if [ -n "$cnt" ] && [ "$cnt" -gt 1 ] 2>/dev/null; then
+      gpu_max_opp=$((cnt - 1))
+    fi
+  elif [ -w /sys/class/kgsl/kgsl-3d0/devfreq/max_freq ]; then
+    gpu_backend="kgsl"
+    gpu_dir=$(readlink -f /sys/class/kgsl/kgsl-3d0 2>/dev/null || echo "/sys/class/kgsl/kgsl-3d0")
+    raw_f=$(cat "$gpu_dir/devfreq/available_frequencies" "$gpu_dir/gpu_available_frequencies" 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -nu)
+    freqs=$(echo "$raw_f" | tr '\n' ' ')
+  else
+    for d in /sys/class/devfreq/*gpu* /sys/class/devfreq/*mali*; do
+      if [ -w "$d/max_freq" ] && [ -r "$d/cur_freq" ]; then
+        gpu_backend="devfreq"
+        gpu_dir=$(readlink -f "$d" 2>/dev/null || echo "$d")
+        raw_f=$(cat "$gpu_dir/available_frequencies" 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -nu)
+        freqs=$(echo "$raw_f" | tr '\n' ' ')
+        break
+      fi
+    done
+  fi
+
+  if [ -n "$freqs" ]; then
+    gpu_fmin=$(elegir_freq_pct "$freqs" 0)
+    gpu_f35=$(elegir_freq_pct "$freqs" 35)
+    gpu_f50=$(elegir_freq_pct "$freqs" 50)
+    gpu_f60=$(elegir_freq_pct "$freqs" 60)
+    gpu_f75=$(elegir_freq_pct "$freqs" 75)
+    gpu_fmax=$(elegir_freq_pct "$freqs" 100)
+  elif [ "$gpu_backend" = "kgsl" ] || [ "$gpu_backend" = "devfreq" ]; then
+    sub="$gpu_dir"
+    [ "$gpu_backend" = "kgsl" ] && sub="$gpu_dir/devfreq"
+    gpu_fmin=$(cat "$sub/min_freq" 2>/dev/null || echo 0)
+    gpu_fmax=$(cat "$sub/max_freq" 2>/dev/null || echo 0)
+    gpu_f35="$gpu_fmin"; gpu_f50="$gpu_fmax"; gpu_f60="$gpu_fmax"; gpu_f75="$gpu_fmax"
+  fi
+
+  local therm_soc="" therm_gpu="" therm_batt=""
+  for z in /sys/class/thermal/thermal_zone*; do
+    [ -r "$z/type" ] && [ -r "$z/temp" ] || continue
+    t=$(cat "$z/type" 2>/dev/null)
+    v=$(cat "$z/temp" 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) continue ;; esac
+    # Aceptar 10..115000 (cubre grados C crudos, decigrados y miligrados)
+    if [ "$v" -lt 10 ] || [ "$v" -gt 115000 ]; then
+      continue
+    fi
+    real_z=$(readlink -f "$z/temp" 2>/dev/null || echo "$z/temp")
+    case "$t" in
+      soc_max|soc-max|cpu-0-0|cpu-0-0-usr|tsens_tz_sensor0)
+        [ -z "$therm_soc" ] && therm_soc="$real_z" ;;
+      *cpu*)
+        [ -z "$therm_soc" ] && therm_soc="$real_z" ;;
+    esac
+    case "$t" in
+      gpu0|gpu-0|gpuss-0|gpuss-0-usr|*gpu*)
+        [ -z "$therm_gpu" ] && therm_gpu="$real_z" ;;
+    esac
+    case "$t" in
+      battery)
+        therm_batt="$real_z" ;;
+      batt|bms)
+        [ -z "$therm_batt" ] && therm_batt="$real_z" ;;
+    esac
+  done
+
+  if [ -z "$therm_batt" ] && [ -r /sys/class/power_supply/battery/temp ]; then
+    therm_batt=$(readlink -f /sys/class/power_supply/battery/temp 2>/dev/null || echo "/sys/class/power_supply/battery/temp")
+  fi
+
+  cat << SOCEOF > "$SOC_CFG"
+cpu_uclamp=$cpu_uclamp
+top_min_orig=$top_min_orig
+top_max_orig=$top_max_orig
+top_lat_orig=$top_lat_orig
+bg_max_orig=$bg_max_orig
+cpu_p0=$cpu_p0
+cpu_p1=$cpu_p1
+cpu_p2=$cpu_p2
+gpu_backend=$gpu_backend
+gpu_dir=$gpu_dir
+gpu_max_opp=$gpu_max_opp
+gpu_fmin=$gpu_fmin
+gpu_f35=$gpu_f35
+gpu_f50=$gpu_f50
+gpu_f60=$gpu_f60
+gpu_f75=$gpu_f75
+gpu_fmax=$gpu_fmax
+therm_soc=$therm_soc
+therm_gpu=$therm_gpu
+therm_batt=$therm_batt
+SOCEOF
+}
+
 iniciar_gobernador() {
+  detectar_soc
   [ -x "$MOD/bin/lux" ] || return 0
   [ -f "$MOD/zram_gobernador.wasm" ] || return 0
 
