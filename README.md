@@ -56,6 +56,20 @@ Está compilado con [Lux](https://github.com/carc3lt1/lux-carc) bajo sandbox est
 
 > **Nota:** Si tu ROM incluye "Extensión de memoria" (swap en almacenamiento UFS), es recomendable dejarla en **Desactivado** para no reservar espacio de almacenamiento sin uso mientras ZRAM Lux gestiona `zram0`.
 
+### Root temporal puro (solo shell `su`, sin KernelSU ni Magisk)
+
+Si tu dispositivo solo cuenta con una shell root temporal (ADB/Termux) sin gestor de módulos, descarga el `.zip` y `instalar-temporal.sh` desde **Releases** y ejecuta:
+
+```sh
+# Instalar con ZRAM + CPU + GPU en perfil Diario (o agrega --solo-zram)
+su -c 'sh /sdcard/Download/instalar-temporal.sh /sdcard/Download/zram-lux-v1.3.0-arm64.zip'
+
+# Atajos creados automaticamente en /data/local/tmp/
+su -c '/data/local/tmp/zram-lux-ctl.sh estado'
+su -c '/data/local/tmp/zram-lux-activar.sh'   # Reactivar tras reiniciar y recuperar temp-root
+su -c '/data/local/tmp/zram-lux-detener.sh'   # Restaura CPU/GPU stock y detiene el demonio
+```
+
 ## Control por terminal (LuxNet CLI)
 
 ```sh
