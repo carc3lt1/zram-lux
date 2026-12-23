@@ -1,0 +1,8 @@
+dist/
+*.log
+*.err
+estado.txt
+config.txt
+gobernador.pid
+bin/lux
+zram_gobernador.wasm

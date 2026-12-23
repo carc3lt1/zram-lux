@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+VERSION="$(grep '^version=' module.prop | cut -d= -f2)"
+OUT="dist/zram-lux-${VERSION}-arm64.zip"
+
+if [ ! -x bin/lux ]; then
+  echo "[!] Falta bin/lux ejecutable (copia el binario release ARM64 primero)."
+  exit 1
+fi
+
+echo "[1/3] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
+./bin/lux compilar src/zram_gobernador.lux -o zram_gobernador.wasm
+
+echo "[2/3] Generando $OUT..."
+mkdir -p dist
+rm -f "$OUT"
+
+ARCHIVOS=(
+  META-INF/com/google/android/update-binary
+  META-INF/com/google/android/updater-script
+  module.prop
+  customize.sh
+  service.sh
+  uninstall.sh
+  bin/lux
+  src/zram_gobernador.lux
+  zram_gobernador.wasm
+  README.md
+  LICENSE
+)
+
+if command -v zip >/dev/null 2>&1; then
+  zip -9 "$OUT" "${ARCHIVOS[@]}"
+else
+  python3 - "$OUT" "${ARCHIVOS[@]}" << 'PYEOF'
+import sys, zipfile
+out = sys.argv[1]
+files = sys.argv[2:]
+with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for f in files:
+        zf.write(f, f)
+PYEOF
+fi
+
+echo "[3/3] Listo:"
+ls -lh "$OUT"
+sha256sum "$OUT"

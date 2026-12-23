@@ -1,0 +1,268 @@
+pide archivos "/sys/devices/virtual/block/zram0"
+pide archivos "/proc/pressure"
+pide archivos "/data/adb/modules/zram_lux"
+pide tiempo
+
+fijo RUTA_MM = "/sys/devices/virtual/block/zram0/mm_stat"
+fijo RUTA_IDLE = "/sys/devices/virtual/block/zram0/idle"
+fijo RUTA_RECOMP = "/sys/devices/virtual/block/zram0/recompress"
+fijo RUTA_COMPACT = "/sys/devices/virtual/block/zram0/compact"
+fijo RUTA_PSI = "/proc/pressure/memory"
+fijo RUTA_CFG = "/data/adb/modules/zram_lux/config.txt"
+fijo RUTA_ESTADO = "/data/adb/modules/zram_lux/estado.txt"
+
+fijo PSI_MAX = 5.0
+fijo SONDEO_MS = 60000
+fijo ENFRIAMIENTO_MS = 180000
+fijo COOLDOWN_MS = 300000
+
+// Valores seguros por defecto (sobrescritos por config.txt dinamico)
+sea umbral_mb = 256
+sea modo_tiered = 0
+sea recomp_threshold = 0
+sea usar_psi = 1
+
+si existe_archivo(RUTA_CFG) {
+    sea cfg_raw = recortar(leer_archivo(RUTA_CFG))
+    sea cfg_lineas = dividir(cfg_raw, "\n")
+    sea k = 0
+    mientras k < longitud(cfg_lineas) {
+        sea ln = recortar(cfg_lineas[k])
+        si empieza_con(ln, "umbral_mb=") {
+            sea v = reemplazar(ln, "umbral_mb=", "")
+            si longitud(v) > 0 {
+                umbral_mb = a_entero(v)
+            }
+        }
+        si empieza_con(ln, "modo_tiered=") {
+            sea v = reemplazar(ln, "modo_tiered=", "")
+            si longitud(v) > 0 {
+                modo_tiered = a_entero(v)
+            }
+        }
+        si empieza_con(ln, "recomp_threshold=") {
+            sea v = reemplazar(ln, "recomp_threshold=", "")
+            si longitud(v) > 0 {
+                recomp_threshold = a_entero(v)
+            }
+        }
+        si empieza_con(ln, "usar_psi=") {
+            sea v = reemplazar(ln, "usar_psi=", "")
+            si longitud(v) > 0 {
+                usar_psi = a_entero(v)
+            }
+        }
+        k = k + 1
+    }
+}
+
+sea modo_txt = "compact"
+si modo_tiered == 1 {
+    modo_txt = "tiered"
+}
+
+sea cmd_recomp = "type=idle"
+si recomp_threshold == 1 {
+    cmd_recomp = "type=idle threshold=1024"
+}
+
+sea ciclos = 0
+sea ok = escribir_archivo(
+    RUTA_ESTADO,
+    "estado=iniciado modo=" + modo_txt + " umbral_mb=" + a_texto(umbral_mb) + " ciclos=0 ts_ms=" + a_texto(ahora_ms()) + "\n"
+)
+dormir(5000)
+
+mientras 1 == 1 {
+    // 1. Leer mm_stat: col 0 = orig_data_size, col 2 = mem_used_total, col 7 = huge_pages
+    sea stat_raw = recortar(leer_archivo(RUTA_MM))
+    sea partes = dividir(stat_raw, " ")
+    sea orig_b = 0
+    sea mem_b = 0
+    sea huge_p = 0
+    sea col = 0
+    sea i = 0
+    mientras i < longitud(partes) {
+        sea tok = recortar(partes[i])
+        si longitud(tok) > 0 {
+            si col == 0 {
+                orig_b = a_entero(tok)
+            }
+            si col == 2 {
+                mem_b = a_entero(tok)
+            }
+            si col == 7 {
+                huge_p = a_entero(tok)
+            }
+            col = col + 1
+        }
+        i = i + 1
+    }
+
+    // 2. Leer PSI si el kernel lo expone
+    sea psi_avg10 = 0.0
+    sea psi_txt = "na"
+    si usar_psi == 1 {
+        si existe_archivo(RUTA_PSI) {
+            sea psi_raw = recortar(leer_archivo(RUTA_PSI))
+            sea lineas = dividir(psi_raw, "\n")
+            sea li = 0
+            mientras li < longitud(lineas) {
+                sea ln = recortar(lineas[li])
+                si empieza_con(ln, "some") {
+                    sea campos = dividir(ln, " ")
+                    sea ci = 0
+                    mientras ci < longitud(campos) {
+                        sea c = recortar(campos[ci])
+                        si empieza_con(c, "avg10=") {
+                            sea val_txt = reemplazar(c, "avg10=", "")
+                            si longitud(val_txt) > 0 {
+                                psi_avg10 = a_decimal(val_txt)
+                                psi_txt = val_txt
+                            }
+                        }
+                        ci = ci + 1
+                    }
+                }
+                li = li + 1
+            }
+        }
+    }
+
+    sea orig_mb = orig_b / 1048576
+    sea mem_mb = mem_b / 1048576
+
+    si mem_mb >= umbral_mb {
+        si psi_avg10 < PSI_MAX {
+            si modo_tiered == 1 {
+                // Fase A: envejecer paginas candidatas 180s
+                ok = escribir_archivo(RUTA_IDLE, "all")
+                sea msg_a = "estado=enfriando_180s modo=" + modo_txt + " orig_mb=" + a_texto(orig_mb)
+                msg_a = msg_a + " mem_mb=" + a_texto(mem_mb) + " huge=" + a_texto(huge_p)
+                msg_a = msg_a + " psi_avg10=" + psi_txt + " ciclos=" + a_texto(ciclos)
+                msg_a = msg_a + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+                ok = escribir_archivo(RUTA_ESTADO, msg_a)
+                dormir(ENFRIAMIENTO_MS)
+
+                // Revalidar PSI tras los 180s
+                sea psi_post = 0.0
+                sea psi_post_txt = "na"
+                si usar_psi == 1 {
+                    si existe_archivo(RUTA_PSI) {
+                        sea psi_post_raw = recortar(leer_archivo(RUTA_PSI))
+                        sea lineas2 = dividir(psi_post_raw, "\n")
+                        sea li2 = 0
+                        mientras li2 < longitud(lineas2) {
+                            sea ln2 = recortar(lineas2[li2])
+                            si empieza_con(ln2, "some") {
+                                sea campos2 = dividir(ln2, " ")
+                                sea ci2 = 0
+                                mientras ci2 < longitud(campos2) {
+                                    sea c2 = recortar(campos2[ci2])
+                                    si empieza_con(c2, "avg10=") {
+                                        sea val2 = reemplazar(c2, "avg10=", "")
+                                        si longitud(val2) > 0 {
+                                            psi_post = a_decimal(val2)
+                                            psi_post_txt = val2
+                                        }
+                                    }
+                                    ci2 = ci2 + 1
+                                }
+                            }
+                            li2 = li2 + 1
+                        }
+                    }
+                }
+
+                si psi_post < PSI_MAX {
+                    ok = escribir_archivo(RUTA_RECOMP, cmd_recomp)
+                    ok = escribir_archivo(RUTA_COMPACT, "1")
+                    ciclos = ciclos + 1
+
+                    sea stat2_raw = recortar(leer_archivo(RUTA_MM))
+                    sea partes2 = dividir(stat2_raw, " ")
+                    sea orig2_b = orig_b
+                    sea mem2_b = mem_b
+                    sea huge2_p = huge_p
+                    sea col2 = 0
+                    sea i2 = 0
+                    mientras i2 < longitud(partes2) {
+                        sea tok2 = recortar(partes2[i2])
+                        si longitud(tok2) > 0 {
+                            si col2 == 0 {
+                                orig2_b = a_entero(tok2)
+                            }
+                            si col2 == 2 {
+                                mem2_b = a_entero(tok2)
+                            }
+                            si col2 == 7 {
+                                huge2_p = a_entero(tok2)
+                            }
+                            col2 = col2 + 1
+                        }
+                        i2 = i2 + 1
+                    }
+
+                    sea orig2_mb = orig2_b / 1048576
+                    sea mem2_mb = mem2_b / 1048576
+                    sea ahorro_mb = mem_mb - mem2_mb
+                    sea msg_b = "estado=ok modo=" + modo_txt + " orig_antes_mb=" + a_texto(orig_mb)
+                    msg_b = msg_b + " orig_despues_mb=" + a_texto(orig2_mb)
+                    msg_b = msg_b + " mem_antes_mb=" + a_texto(mem_mb) + " mem_despues_mb=" + a_texto(mem2_mb)
+                    msg_b = msg_b + " ahorro_mb=" + a_texto(ahorro_mb)
+                    msg_b = msg_b + " huge_antes=" + a_texto(huge_p) + " huge_despues=" + a_texto(huge2_p)
+                    msg_b = msg_b + " psi_avg10=" + psi_post_txt + " ciclos=" + a_texto(ciclos)
+                    msg_b = msg_b + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+                    ok = escribir_archivo(RUTA_ESTADO, msg_b)
+                    dormir(COOLDOWN_MS)
+                } sino {
+                    sea msg_p2 = "estado=pospuesto_psi_post modo=" + modo_txt + " psi_avg10=" + psi_post_txt
+                    msg_p2 = msg_p2 + " mem_mb=" + a_texto(mem_mb) + " ciclos=" + a_texto(ciclos)
+                    msg_p2 = msg_p2 + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+                    ok = escribir_archivo(RUTA_ESTADO, msg_p2)
+                    dormir(SONDEO_MS)
+                }
+            } sino {
+                // Modo seguro para kernels sin MULTI_COMP: solo compactacion zsmalloc
+                ok = escribir_archivo(RUTA_COMPACT, "1")
+                ciclos = ciclos + 1
+                sea statc_raw = recortar(leer_archivo(RUTA_MM))
+                sea partesc = dividir(statc_raw, " ")
+                sea memc_b = mem_b
+                sea colc = 0
+                sea ic = 0
+                mientras ic < longitud(partesc) {
+                    sea tokc = recortar(partesc[ic])
+                    si longitud(tokc) > 0 {
+                        si colc == 2 {
+                            memc_b = a_entero(tokc)
+                        }
+                        colc = colc + 1
+                    }
+                    ic = ic + 1
+                }
+                sea memc_mb = memc_b / 1048576
+                sea ahorroc_mb = mem_mb - memc_mb
+                sea msg_c = "estado=ok modo=compact mem_antes_mb=" + a_texto(mem_mb)
+                msg_c = msg_c + " mem_despues_mb=" + a_texto(memc_mb) + " ahorro_mb=" + a_texto(ahorroc_mb)
+                msg_c = msg_c + " psi_avg10=" + psi_txt + " ciclos=" + a_texto(ciclos)
+                msg_c = msg_c + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+                ok = escribir_archivo(RUTA_ESTADO, msg_c)
+                dormir(COOLDOWN_MS)
+            }
+        } sino {
+            sea msg_p1 = "estado=pospuesto_psi modo=" + modo_txt + " psi_avg10=" + psi_txt
+            msg_p1 = msg_p1 + " mem_mb=" + a_texto(mem_mb) + " ciclos=" + a_texto(ciclos)
+            msg_p1 = msg_p1 + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+            ok = escribir_archivo(RUTA_ESTADO, msg_p1)
+            dormir(SONDEO_MS)
+        }
+    } sino {
+        sea msg_r = "estado=reposo_bajo_umbral modo=" + modo_txt + " orig_mb=" + a_texto(orig_mb)
+        msg_r = msg_r + " mem_mb=" + a_texto(mem_mb) + " umbral_mb=" + a_texto(umbral_mb)
+        msg_r = msg_r + " psi_avg10=" + psi_txt + " ciclos=" + a_texto(ciclos)
+        msg_r = msg_r + " ts_ms=" + a_texto(ahora_ms()) + "\n"
+        ok = escribir_archivo(RUTA_ESTADO, msg_r)
+        dormir(SONDEO_MS)
+    }
+}
