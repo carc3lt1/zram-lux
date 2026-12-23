@@ -4,6 +4,12 @@ Módulo universal para **KernelSU, KernelSU-Next, APatch y Magisk** (`arm64-v8a`
 
 Está compilado con [Lux](https://github.com/carc3lt1/lux-carc) bajo sandbox estricto de capacidades (`pide`), con **WebUI nativa 100% offline** controlada en tiempo real mediante el protocolo interno **LuxNet (LXP)** y actualizaciones automáticas OTA (`updateJson`).
 
+## Capturas de la WebUI
+
+| Pestaña ZRAM | Pestaña CPU / GPU |
+| :---: | :---: |
+| <img src="assets/webui-zram.jpg" width="280" alt="ZRAM Lux WebUI - Pestaña ZRAM"> | <img src="assets/webui-cpu-gpu.jpg" width="280" alt="ZRAM Lux WebUI - Pestaña CPU y GPU"> |
+
 ## Qué incluye
 
 1. **ZRAM adaptativo (`LZ4 + ZSTD` + freno PSI):**
