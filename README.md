@@ -2,7 +2,7 @@
 
 Módulo universal para **KernelSU, KernelSU-Next, APatch y Magisk** (arm64-v8a, Android 14+) que evita el desbordamiento de ZRAM y optimiza la densidad de memoria sin matar aplicaciones en segundo plano.
 
-Está gobernado por un demonio WebAssembly compilado con [Lux](https://github.com/carc3lt1/lux-carc) bajo sandbox estricto de capacidades (pide), con **WebUI nativa** controlada en tiempo real mediante el protocolo interno **LuxNet (LXP)**.
+Está gobernado por un demonio WebAssembly compilado con [Lux](https://github.com/carc3lt1/lux-carc) bajo sandbox estricto de capacidades (pide), con **WebUI nativa** controlada en tiempo real mediante el protocolo interno **LuxNet (LXP)** y actualizaciones automáticas OTA (updateJson).
 
 ## Qué hace
 
@@ -19,6 +19,8 @@ Está gobernado por un demonio WebAssembly compilado con [Lux](https://github.co
 5. **WebUI nativa + protocolo LuxNet (LXP):**
    - El gobernador levanta un servidor **LuxNet** en un puerto efímero local (127.0.0.1) autenticado con un token root 0600 regenerado en cada arranque.
    - El panel webroot/index.html (100% offline) se comunica mediante zram_cli.wasm sin puertos expuestos a otras apps ni bloqueos de CORS.
+6. **Instalador dual (Root nativo / Root temporal):**
+   - Durante la instalación puedes elegir con las teclas de volumen entre activación al reiniciar (**Volumen +**) o activación inmediata en caliente sin reiniciar (**Volumen −**) para dispositivos con root temporal.
 
 ## Perfiles en caliente (sin reiniciar)
 
@@ -31,15 +33,19 @@ Está gobernado por un demonio WebAssembly compilado con [Lux](https://github.co
 ## Requisitos
 
 - Dispositivo **ARM64 (aarch64)** con **Android 14+ (API 34+)** y /sys/block/zram0.
-- Root con **KernelSU**, **KernelSU-Next**, **APatch** o **Magisk**.
+- Root con **KernelSU**, **KernelSU-Next**, **APatch** o **Magisk** (permanente o temporal).
 - No requiere flashear un kernel personalizado.
 
 ## Instalación
 
-1. Descarga zram-lux-v1.1.0-arm64.zip desde **Releases**.
+1. Descarga zram-lux-v1.2.0-arm64.zip desde **Releases**.
 2. Instálalo desde tu gestor de root (KernelSU / KernelSU-Next / APatch / Magisk).
-3. Reinicia el dispositivo.
+3. Cuando el instalador pregunte (espera 15 s):
+   - **Volumen +** *(por defecto)*: **Root nativo** — reinicia al terminar para activar el módulo.
+   - **Volumen −**: **Root temporal** — se activa en caliente sin reiniciar (si reinicias y reactivas el root temporal, ejecuta su -c /data/local/tmp/zram-lux-activar.sh).
 4. En **KernelSU / KernelSU-Next / APatch**, abre el botón **WebUI** en la tarjeta de **ZRAM Lux**.
+
+> **Nota:** Si tu sistema tiene "Extensión de memoria" (swap en almacenamiento UFS), es recomendable dejarla en **Desactivado** para no desperdiciar espacio en disco mientras ZRAM Lux gestiona zram0.
 
 ## Control por terminal (LuxNet CLI)
 

@@ -282,7 +282,7 @@ mientras 1 == 1 {
                 si resta_s < 0 { resta_s = 0 }
 
                 sea j = "{\"ok\":true"
-                j = j + ",\"version\":\"v1.1.0\""
+                j = j + ",\"version\":\"v1.2.0\""
                 j = j + ",\"estado\":\"" + estado_actual + "\""
                 j = j + ",\"modo\":\"" + modo_txt + "\""
                 j = j + ",\"perfil\":\"" + perfil + "\""

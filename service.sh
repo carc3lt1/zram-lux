@@ -7,10 +7,24 @@ DEV=/dev/block/zram0
 PIDFILE="$MOD/gobernador.pid"
 CFGFILE="$MOD/config.txt"
 
-while [ "$(getprop sys.boot_completed)" != "1" ]; do
-  sleep 2
-done
-sleep 5
+MODO_AHORA=0
+[ "$1" = "--ahora" ] && MODO_AHORA=1
+
+if [ "$MODO_AHORA" -eq 0 ]; then
+  while [ "$(getprop sys.boot_completed)" != "1" ]; do
+    sleep 2
+  done
+  sleep 5
+else
+  if [ -f "$PIDFILE" ]; then
+    old_pid=$(cat "$PIDFILE" 2>/dev/null)
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+      kill "$old_pid" 2>/dev/null
+      sleep 1
+    fi
+    rm -f "$PIDFILE"
+  fi
+fi
 
 [ -d "$ZRAM" ] || exit 0
 

@@ -76,7 +76,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.1.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.2.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -193,7 +193,7 @@
         d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
       );
 
-      document.getElementById('ver').textContent = d.version || 'v1.1.0';
+      document.getElementById('ver').textContent = d.version || 'v1.2.0';
       document.getElementById('memMb').textContent = d.mem_mb;
       document.getElementById('limitMb').textContent = d.memlimit_mb;
       document.getElementById('origMb').textContent = d.orig_mb;

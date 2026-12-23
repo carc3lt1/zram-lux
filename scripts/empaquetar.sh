@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(grep '^version=' module.prop | cut -d= -f2)"
+VCODE="$(grep '^versionCode=' module.prop | cut -d= -f2)"
 OUT="dist/zram-lux-${VERSION}-arm64.zip"
 
 if [ ! -x bin/lux ]; then
@@ -12,13 +13,23 @@ if [ ! -x bin/lux ]; then
   exit 1
 fi
 
-echo "[1/4] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
+echo "[1/5] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
 ./bin/lux compilar src/zram_gobernador.lux -o zram_gobernador.wasm
 
-echo "[2/4] Compilando src/zram_cli.lux -> zram_cli.wasm..."
+echo "[2/5] Compilando src/zram_cli.lux -> zram_cli.wasm..."
 ./bin/lux compilar src/zram_cli.lux -o zram_cli.wasm
 
-echo "[3/4] Generando $OUT..."
+echo "[3/5] Sincronizando update.json (${VERSION}, code=${VCODE})..."
+cat << JSONEOF > update.json
+{
+  "version": "${VERSION}",
+  "versionCode": ${VCODE},
+  "zipUrl": "https://github.com/carc3lt1/zram-lux/releases/download/${VERSION}/zram-lux-${VERSION}-arm64.zip",
+  "changelog": "https://raw.githubusercontent.com/carc3lt1/zram-lux/main/changelog.md"
+}
+JSONEOF
+
+echo "[4/5] Generando $OUT..."
 mkdir -p dist
 rm -f "$OUT"
 
@@ -53,6 +64,6 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
 PYEOF
 fi
 
-echo "[4/4] Listo:"
+echo "[5/5] Listo:"
 ls -lh "$OUT"
 sha256sum "$OUT"

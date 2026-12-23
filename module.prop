@@ -1,6 +1,7 @@
 id=zram_lux
 name=ZRAM Lux (Tiered LZ4+ZSTD & LuxNet WebUI)
-version=v1.1.0
-versionCode=110
+version=v1.2.0
+versionCode=120
 author=CARC3LT
 description=Gobernador adaptativo en Lux/WASM para zram0 con doble capa LZ4+ZSTD, freno PSI y control en vivo por protocolo LuxNet desde WebUI.
+updateJson=https://raw.githubusercontent.com/carc3lt1/zram-lux/main/update.json
