@@ -28,7 +28,7 @@ fijo RUTA_TOP_LAT = "/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive"
 fijo RUTA_BG_MAX = "/dev/cpuctl/background/cpu.uclamp.max"
 
 fijo SONDEO_MS = 60000
-fijo SOC_TICK_MS = 5000
+fijo SOC_TICK_MS = 3000
 
 funcion leer_col_mm(ruta: texto, objetivo: entero) -> entero {
     si longitud(ruta) == 0 { retorna 0 }
@@ -118,36 +118,44 @@ funcion restaurar_cpu_stock(soporta: entero, t_min: texto, t_max: texto, t_lat: 
     retorna 1
 }
 
-funcion aplicar_cpu_perfil(soporta: entero, perfil_soc: texto, nivel_t: entero) -> texto {
+funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero) -> texto {
     si soporta == 0 { retorna "no_soportado" }
     sea t_min = "10.00"
     sea t_max = "max"
     sea t_lat = "1"
     sea bg_max = "50.00"
 
-    si perfil_soc == "ahorro" {
+    si perfil_ef == "reposo" {
+        t_min = "0.00"
+        t_max = "55.00"
+        t_lat = "0"
+        bg_max = "20.00"
+    }
+    si perfil_ef == "ahorro" {
         t_min = "0.00"
         t_max = "75.00"
         t_lat = "0"
         bg_max = "30.00"
     }
-    si perfil_soc == "juegos" {
+    si perfil_ef == "juegos" {
         t_min = "30.00"
         t_max = "max"
         t_lat = "1"
         bg_max = "25.00"
     }
 
-    si nivel_t == 1 {
-        t_min = "0.00"
-        t_max = "80.00"
-        bg_max = "30.00"
-    }
-    si nivel_t >= 2 {
-        t_min = "0.00"
-        t_max = "60.00"
-        t_lat = "0"
-        bg_max = "20.00"
+    si perfil_ef != "reposo" {
+        si nivel_t == 1 {
+            t_min = "0.00"
+            si perfil_ef != "ahorro" { t_max = "80.00" }
+            bg_max = "30.00"
+        }
+        si nivel_t >= 2 {
+            t_min = "0.00"
+            t_max = "60.00"
+            t_lat = "0"
+            bg_max = "20.00"
+        }
     }
 
     sea r = escribir_archivo(RUTA_TOP_MIN, t_min)
@@ -180,16 +188,20 @@ funcion restaurar_gpu_stock(backend: texto, dir: texto, max_opp: entero, fmin: e
     retorna 0
 }
 
-funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: entero, f35: entero, f50: entero, f60: entero, f75: entero, fmax: entero, perfil_soc: texto, nivel_t: entero) -> texto {
+funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: entero, f35: entero, f50: entero, f60: entero, f75: entero, fmax: entero, perfil_ef: texto, nivel_t: entero) -> texto {
     si backend == "ged" {
         sea up = 0
         sea boost = max_opp
 
-        si perfil_soc == "ahorro" {
+        si perfil_ef == "reposo" {
+            up = (max_opp * 60) / 100
+            boost = max_opp
+        }
+        si perfil_ef == "ahorro" {
             up = (max_opp * 40) / 100
             boost = max_opp
         }
-        si perfil_soc == "juegos" {
+        si perfil_ef == "juegos" {
             up = 0
             boost = (max_opp * 65) / 100
         }
@@ -214,8 +226,9 @@ funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: en
         si fmax > fmin {
             sea c_max = fmax
             sea c_min = fmin
-            si perfil_soc == "ahorro" { si f60 > 0 { c_max = f60 } }
-            si perfil_soc == "juegos" { si f35 > 0 { c_min = f35 } }
+            si perfil_ef == "reposo" { si f50 > 0 { c_max = f50 } }
+            si perfil_ef == "ahorro" { si f60 > 0 { c_max = f60 } }
+            si perfil_ef == "juegos" { si f35 > 0 { c_min = f35 } }
             si nivel_t == 1 {
                 si f75 > 0 { si f75 < c_max { c_max = f75 } }
                 c_min = fmin
@@ -234,8 +247,9 @@ funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: en
         si fmax > fmin {
             sea c_max = fmax
             sea c_min = fmin
-            si perfil_soc == "ahorro" { si f60 > 0 { c_max = f60 } }
-            si perfil_soc == "juegos" { si f35 > 0 { c_min = f35 } }
+            si perfil_ef == "reposo" { si f50 > 0 { c_max = f50 } }
+            si perfil_ef == "ahorro" { si f60 > 0 { c_max = f60 } }
+            si perfil_ef == "juegos" { si f35 > 0 { c_min = f35 } }
             si nivel_t == 1 {
                 si f75 > 0 { si f75 < c_max { c_max = f75 } }
                 c_min = fmin
@@ -300,7 +314,7 @@ si existe_archivo(RUTA_CFG) {
     }
 }
 
-// 2. Cargar configuracion CPU/GPU/Termica (soc_config.txt)
+// 2. Cargar configuracion CPU/GPU/Termica/Pantalla (soc_config.txt)
 sea cpu_uclamp_ok = 0
 sea top_min_orig = "0.00"
 sea top_max_orig = "max"
@@ -321,6 +335,7 @@ sea gpu_fmax = 0
 sea ruta_therm_soc = ""
 sea ruta_therm_gpu = ""
 sea ruta_therm_batt = ""
+sea ruta_brillo = ""
 
 si existe_archivo(RUTA_SOC_CFG) {
     sea sraw = recortar(leer_archivo(RUTA_SOC_CFG))
@@ -387,8 +402,14 @@ si existe_archivo(RUTA_SOC_CFG) {
         si empieza_con(ln, "therm_soc=") { ruta_therm_soc = reemplazar(ln, "therm_soc=", "") }
         si empieza_con(ln, "therm_gpu=") { ruta_therm_gpu = reemplazar(ln, "therm_gpu=", "") }
         si empieza_con(ln, "therm_batt=") { ruta_therm_batt = reemplazar(ln, "therm_batt=", "") }
+        si empieza_con(ln, "ruta_brillo=") { ruta_brillo = reemplazar(ln, "ruta_brillo=", "") }
         sk = sk + 1
     }
+}
+
+sea brillo_ok = 0
+si longitud(ruta_brillo) > 0 {
+    si existe_archivo(ruta_brillo) { brillo_ok = 1 }
 }
 
 // 3. Perfiles y toggles persistentes
@@ -416,10 +437,12 @@ si existe_archivo(RUTA_PERFIL) {
     }
 }
 
-sea soc_perfil = "diario"
+sea soc_perfil = "auto"
 si existe_archivo(RUTA_SOC_PERFIL) {
     sea sp = recortar(leer_archivo(RUTA_SOC_PERFIL))
+    si sp == "auto" { soc_perfil = "auto" }
     si sp == "ahorro" { soc_perfil = "ahorro" }
+    si sp == "diario" { soc_perfil = "diario" }
     si sp == "juegos" { soc_perfil = "juegos" }
 }
 
@@ -458,7 +481,7 @@ si srv > 0 {
     ok = escribir_archivo(RUTA_ADDR, addr_srv + "\n")
 }
 
-// 5. Estado interno de ZRAM y SoC
+// 5. Estado interno de ZRAM y SoC inteligente
 sea fase = 0
 sea pausado = 0
 sea ciclos = 0
@@ -472,12 +495,23 @@ sea proximo_tick_ms = ahora_ms() + 5000
 
 sea proximo_soc_ms = ahora_ms() + 1000
 sea nivel_termico = 0
+sea ticks_t1 = 0
+sea ticks_t2 = 0
+sea pantalla_off = 0
+sea ticks_off = 0
+sea reposo_aplicado = 0
+sea auto_modo = "diario"
+sea soc_efectivo = "diario"
+si soc_perfil != "auto" { soc_efectivo = soc_perfil }
+sea ticks_juego_on = 0
+sea ticks_carga_sost = 0
+sea ticks_juego_off = 0
 sea cpu_resumen = "apagado"
 sea gpu_resumen = "apagado"
 
 ok = escribir_archivo(
     RUTA_ESTADO,
-    "estado=iniciado modo=" + modo_txt + " perfil=" + perfil + " cpu=" + a_texto(cpu_on) + " gpu=" + a_texto(gpu_on) + " luxnet=" + addr_srv + " ciclos=0 ts_ms=" + a_texto(ahora_ms()) + "\n"
+    "estado=iniciado modo=" + modo_txt + " perfil=" + perfil + " soc=" + soc_perfil + " cpu=" + a_texto(cpu_on) + " gpu=" + a_texto(gpu_on) + " luxnet=" + addr_srv + " ciclos=0 ts_ms=" + a_texto(ahora_ms()) + "\n"
 )
 
 mientras 1 == 1 {
@@ -547,7 +581,7 @@ mientras 1 == 1 {
                         si cpu_uclamp_ok == 1 {
                             cpu_on = 1
                             ok = escribir_archivo(RUTA_CPU_ON, "1\n")
-                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
                             nota = "cpu_activado"
                         } sino {
                             nota = "cpu_no_soportado"
@@ -567,7 +601,7 @@ mientras 1 == 1 {
                         si gpu_backend != "none" {
                             gpu_on = 1
                             ok = escribir_archivo(RUTA_GPU_ON, "1\n")
-                            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+                            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
                             nota = "gpu_activado"
                         } sino {
                             nota = "gpu_no_soportado"
@@ -583,26 +617,39 @@ mientras 1 == 1 {
                 }
 
                 si cmd == "soc" {
+                    si arg == "auto" {
+                        soc_perfil = "auto"
+                        auto_modo = "diario"
+                        ticks_juego_on = 0
+                        ticks_carga_sost = 0
+                        ticks_juego_off = 0
+                        si pantalla_off == 0 { soc_efectivo = "diario" }
+                        ok = escribir_archivo(RUTA_SOC_PERFIL, "auto\n")
+                        nota = "soc_auto"
+                    }
                     si arg == "ahorro" {
                         soc_perfil = "ahorro"
+                        si pantalla_off == 0 { soc_efectivo = "ahorro" }
                         ok = escribir_archivo(RUTA_SOC_PERFIL, "ahorro\n")
                         nota = "soc_ahorro"
                     }
                     si arg == "diario" {
                         soc_perfil = "diario"
+                        si pantalla_off == 0 { soc_efectivo = "diario" }
                         ok = escribir_archivo(RUTA_SOC_PERFIL, "diario\n")
                         nota = "soc_diario"
                     }
                     si arg == "juegos" {
                         soc_perfil = "juegos"
+                        si pantalla_off == 0 { soc_efectivo = "juegos" }
                         ok = escribir_archivo(RUTA_SOC_PERFIL, "juegos\n")
                         nota = "soc_juegos"
                     }
                     si cpu_on == 1 {
-                        cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+                        cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
                     }
                     si gpu_on == 1 {
-                        gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+                        gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
                     }
                 }
 
@@ -668,8 +715,11 @@ mientras 1 == 1 {
                     g_load = 0
                 }
 
+                sea pant_on = 1
+                si pantalla_off == 1 { pant_on = 0 }
+
                 sea j = "{\"ok\":true"
-                j = j + ",\"version\":\"v1.3.0\""
+                j = j + ",\"version\":\"v1.4.0\""
                 j = j + ",\"estado\":\"" + estado_actual + "\""
                 j = j + ",\"modo\":\"" + modo_txt + "\""
                 j = j + ",\"perfil\":\"" + perfil + "\""
@@ -700,6 +750,9 @@ mientras 1 == 1 {
                 j = j + ",\"gpu_mhz\":" + a_texto(g_mhz)
                 j = j + ",\"gpu_load\":" + a_texto(g_load)
                 j = j + ",\"soc_perfil\":\"" + soc_perfil + "\""
+                j = j + ",\"soc_efectivo\":\"" + soc_efectivo + "\""
+                j = j + ",\"brillo_ok\":" + a_texto(brillo_ok)
+                j = j + ",\"pantalla_on\":" + a_texto(pant_on)
                 j = j + ",\"nivel_termico\":" + a_texto(nivel_termico)
                 j = j + ",\"temp_soc_d\":" + a_texto(t_soc_c)
                 j = j + ",\"temp_gpu_d\":" + a_texto(t_gpu_c)
@@ -714,11 +767,27 @@ mientras 1 == 1 {
         ok = luxnet_cerrar(conn)
     }
 
-    // B. Tick del gobernador CPU/GPU + freno termico escalonado (cada 5s)
+    // B. Tick del gobernador CPU/GPU + pantalla + modo Auto + histeresis termica (cada 3s)
     sea t_ahora = ahora_ms()
     si t_ahora >= proximo_soc_ms {
         proximo_soc_ms = t_ahora + SOC_TICK_MS
 
+        // B1. Deteccion de pantalla apagada (global)
+        si brillo_ok == 1 {
+            sea br = leer_entero_simple(ruta_brillo)
+            si br <= 0 {
+                ticks_off = ticks_off + 1
+                si ticks_off >= 3 {
+                    pantalla_off = 1
+                }
+            } sino {
+                ticks_off = 0
+                pantalla_off = 0
+                reposo_aplicado = 0
+            }
+        }
+
+        // B2. Histeresis termica
         sea soc_mc = leer_temp_mc(ruta_therm_soc)
         sea gpu_mc = leer_temp_mc(ruta_therm_gpu)
         sea bat_mc = leer_temp_mc(ruta_therm_batt)
@@ -727,14 +796,25 @@ mientras 1 == 1 {
         sea pico_silicio = soc_mc
         si gpu_mc > pico_silicio { pico_silicio = gpu_mc }
 
+        si pico_silicio >= 75000 {
+            ticks_t1 = ticks_t1 + 1
+        } sino {
+            ticks_t1 = 0
+        }
+        si pico_silicio >= 83000 {
+            ticks_t2 = ticks_t2 + 1
+        } sino {
+            ticks_t2 = 0
+        }
+
         si nivel_termico == 0 {
-            si pico_silicio >= 75000 { nivel_termico = 1 }
+            si ticks_t1 >= 2 { nivel_termico = 1 }
             si bat_mc >= 42000 { nivel_termico = 1 }
-            si pico_silicio >= 83000 { nivel_termico = 2 }
+            si ticks_t2 >= 2 { nivel_termico = 2 }
             si bat_mc >= 44500 { nivel_termico = 2 }
         } sino {
             si nivel_termico == 1 {
-                si pico_silicio >= 83000 { nivel_termico = 2 }
+                si ticks_t2 >= 2 { nivel_termico = 2 }
                 si bat_mc >= 44500 { nivel_termico = 2 }
                 si nivel_termico == 1 {
                     si pico_silicio <= 70000 {
@@ -752,11 +832,121 @@ mientras 1 == 1 {
             }
         }
 
-        si cpu_on == 1 {
-            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_perfil, nivel_termico)
+        // B3. Decision de contexto (Reposo vs Auto vs Manual)
+        si pantalla_off == 1 {
+            soc_efectivo = "reposo"
+            auto_modo = "diario"
+            ticks_juego_on = 0
+            ticks_carga_sost = 0
+            ticks_juego_off = 0
+        } sino {
+            si soc_perfil == "auto" {
+                sea via_rapida = 0
+                sea baja_carga = 0
+                sea gl_actual = 0
+
+                si gpu_backend == "ged" {
+                    gl_actual = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
+                    sea g_khz = leer_col_mm(gpu_dir + "/current_freqency", 1)
+                    si g_khz <= 0 { g_khz = leer_col_mm(gpu_dir + "/current_freqency", 0) }
+                    si g_khz >= 450000 {
+                        si gl_actual >= 35 { via_rapida = 1 }
+                    }
+                    si g_khz >= 650000 {
+                        si gl_actual >= 10 { via_rapida = 1 }
+                    }
+                    si gl_actual < 35 { baja_carga = 1 }
+                    si gl_actual >= 50 { baja_carga = 2 }
+                }
+
+                si gpu_backend == "kgsl" {
+                    gl_actual = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage")
+                    sea gf = leer_entero_simple(gpu_dir + "/devfreq/cur_freq")
+                    si gpu_f35 > 0 {
+                        si gf >= gpu_f35 {
+                            si gl_actual >= 35 { via_rapida = 1 }
+                        }
+                    } sino {
+                        si gl_actual >= 55 { via_rapida = 1 }
+                    }
+                    si gpu_f60 > 0 {
+                        si gf >= gpu_f60 {
+                            si gl_actual >= 10 { via_rapida = 1 }
+                        }
+                    }
+                    si gl_actual < 35 { baja_carga = 1 }
+                    si gl_actual >= 50 { baja_carga = 2 }
+                }
+
+                si gpu_backend == "devfreq" {
+                    sea gf = leer_entero_simple(gpu_dir + "/cur_freq")
+                    si gpu_f60 > 0 {
+                        si gf >= gpu_f60 { via_rapida = 1 }
+                        si gf >= gpu_f60 { baja_carga = 2 }
+                    }
+                    si gpu_f35 > 0 {
+                        si gf <= gpu_f35 { baja_carga = 1 }
+                    }
+                }
+
+                si auto_modo == "diario" {
+                    si via_rapida == 1 {
+                        ticks_juego_on = ticks_juego_on + 1
+                    } sino {
+                        si ticks_juego_on > 0 { ticks_juego_on = ticks_juego_on - 1 }
+                    }
+
+                    si gl_actual >= 55 {
+                        ticks_carga_sost = ticks_carga_sost + 1
+                    } sino {
+                        si gl_actual < 40 {
+                            ticks_carga_sost = 0
+                        }
+                    }
+
+                    sea activar_juego = 0
+                    si ticks_juego_on >= 3 { activar_juego = 1 }
+                    si ticks_carga_sost >= 4 { activar_juego = 1 }
+
+                    si activar_juego == 1 {
+                        auto_modo = "juegos"
+                        ticks_juego_on = 0
+                        ticks_carga_sost = 0
+                        ticks_juego_off = 0
+                    }
+                } sino {
+                    si baja_carga == 1 {
+                        ticks_juego_off = ticks_juego_off + 1
+                    }
+                    si baja_carga == 2 {
+                        ticks_juego_off = 0
+                    }
+                    si ticks_juego_off >= 6 {
+                        auto_modo = "diario"
+                        ticks_juego_off = 0
+                        ticks_juego_on = 0
+                        ticks_carga_sost = 0
+                    }
+                }
+                soc_efectivo = auto_modo
+            } sino {
+                soc_efectivo = soc_perfil
+            }
         }
-        si gpu_on == 1 {
-            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_perfil, nivel_termico)
+
+        // B4. Aplicar perfil efectivo (evita escrituras repetidas en pantalla apagada)
+        sea aplicar_ahora = 1
+        si pantalla_off == 1 {
+            si reposo_aplicado == 1 { aplicar_ahora = 0 }
+        }
+        si aplicar_ahora == 1 {
+            si cpu_on == 1 {
+                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+            }
+            si gpu_on == 1 {
+                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
+            }
+            si pantalla_off == 1 { reposo_aplicado = 1 }
         }
     }
 

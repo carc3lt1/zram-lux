@@ -2,7 +2,7 @@
 SKIPUNZIP=0
 
 ui_print "========================================="
-ui_print "  ZRAM Lux v1.3.0 — ZRAM + CPU + GPU"
+ui_print "  ZRAM Lux v1.4.0 — ZRAM + CPU + GPU"
 ui_print "========================================="
 
 if [ -n "$API" ] && [ "$API" -lt 34 ]; then
@@ -106,7 +106,7 @@ sleep 1
 
 ui_print " "
 ui_print "[2/2] Modulos opcionales de CPU y GPU (15s):"
-ui_print "  [Volumen +] Activar CPU + GPU en perfil Diario (recomendado)"
+ui_print "  [Volumen +] Activar CPU + GPU en modo Auto inteligente (recomendado)"
 ui_print "  [Volumen -] Solo ZRAM (CPU/GPU apagados; activables en WebUI)"
 leer_tecla_vol
 if [ "$TECLA_SEL" = "down" ]; then
@@ -120,7 +120,7 @@ fi
 printf 'root_mode=%s\nsoc_activo=%s\n' "$MODO_ROOT" "$SOC_ACTIVO" > "$MODPATH/install_mode.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$MODPATH/cpu_on.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$MODPATH/gpu_on.txt"
-printf 'diario\n' > "$MODPATH/soc_perfil.txt"
+printf 'auto\n' > "$MODPATH/soc_perfil.txt"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/bin/lux" 0 0 0755

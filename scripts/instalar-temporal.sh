@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v1.3.0-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v1.3.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v1.4.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v1.4.0-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v1.3.0-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v1.4.0-arm64.zip'"
   exit 1
 fi
 
@@ -91,7 +91,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v1.3.0-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v1.4.0-arm64.zip'"
   exit 1
 fi
 
@@ -132,7 +132,7 @@ rm -rf "$STAGE"
 printf 'root_mode=temporal_puro\nsoc_activo=%s\n' "$SOC_ACTIVO" > "$DEST/install_mode.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$DEST/cpu_on.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$DEST/gpu_on.txt"
-printf 'diario\n' > "$DEST/soc_perfil.txt"
+printf 'auto\n' > "$DEST/soc_perfil.txt"
 
 chmod 0755 "$DEST/bin/lux" "$DEST/bin/zram-ctl" "$DEST/service.sh" "$DEST/uninstall.sh"
 
@@ -165,12 +165,27 @@ DETEOF
 chmod 0755 "$TMP_BASE/zram-lux-activar.sh" "$TMP_BASE/zram-lux-ctl.sh" "$TMP_BASE/zram-lux-detener.sh"
 
 echo "[4/4] Iniciando ZRAM Lux + servidor LuxNet en caliente..."
+rm -f "$DEST/luxnet.addr"
 nohup /system/bin/sh "$DEST/service.sh" --ahora </dev/null >/dev/null 2>&1 &
-sleep 3
+
+ESTADO_OUT=""
+i=0
+while [ "$i" -lt 12 ]; do
+  sleep 1
+  if [ -s "$DEST/luxnet.addr" ]; then
+    ESTADO_OUT=$("$DEST/bin/zram-ctl" estado 2>/dev/null)
+    case "$ESTADO_OUT" in *'"ok":true'*) break ;; esac
+  fi
+  i=$((i + 1))
+done
 
 echo ""
 echo "=== ESTADO EN VIVO ==="
-"$DEST/bin/zram-ctl" estado 2>/dev/null || echo "[!] Aun iniciando; consulta en unos segundos con: su -c $TMP_BASE/zram-lux-ctl.sh estado"
+if [ -n "$ESTADO_OUT" ]; then
+  echo "$ESTADO_OUT"
+else
+  echo "[!] Aun iniciando; consulta en unos segundos con: su -c $TMP_BASE/zram-lux-ctl.sh estado"
+fi
 echo ""
 echo "Atajos disponibles:"
 echo "  Control CLI : su -c '$TMP_BASE/zram-lux-ctl.sh estado'"

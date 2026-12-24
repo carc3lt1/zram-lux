@@ -1,15 +1,21 @@
 # ZRAM Lux — Historial de cambios
 
+## v1.4.0
+- **Modo `Auto` inteligente (CPU / GPU) sin procesos externos ni `dumpsys`:**
+  - Detecta sesiones 3D sostenidas leyendo directamente nodos del kernel en el demonio Lux/WASM (doble vía por frecuencia + carga sostenida en MediaTek `ged`, Snapdragon `kgsl` y `devfreq` genérico), evitando falsos positivos en escritorio o video.
+  - Sube automáticamente a **Juegos** durante carga 3D sostenida y regresa a **Diario** tras ~18 s de baja carga GPU (< 35%).
+- **Modo `Reposo` global por pantalla apagada:**
+  - Autodetección multi-dispositivo del nodo de brillo (`/sys/class/backlight/*`, `/sys/class/leds/*backlight*`) dentro del sandbox `pide`.
+  - Tras ~9 s con `brightness == 0`, aplica recorte de ahorro profundo (`uclamp 0.00/55.00 bg:20.00`, GPU sin pisos y cero escrituras redundantes a sysfs) y restaura el perfil en ≤ 3 s al encender la pantalla.
+- **Térmica y arranque optimizados:**
+  - Filtro anti-picos de 6 s para lecturas fugaces de silicio (`75 °C / 83 °C`), manteniendo respuesta inmediata para batería (`42.0 °C / 44.5 °C`) e histéresis N1/N2.
+  - Optimización de `detectar_soc()` en `service.sh` usando `read -r` nativo (arranque en caliente de ~8 s a menos de 3 s).
+- **WebUI v1.4.0:** selector de 4 modos (`Auto / Ahorro / Diario / Juegos`) e insignia en vivo del perfil efectivo (`auto → diario`, `auto → juegos`, `reposo`).
+- **Instaladores actualizados:** perfil por defecto `Auto` en instalación por gestor (`customize.sh`) y espera activa de LuxNet en `instalar-temporal.sh` para root temporal puro.
+
 ## v1.3.0
-- **Gobernador integrado de CPU y GPU en el mismo demonio Lux/WASM:**
-  - **CPU (EAS `uclamp`):** ajuste dinámico de `top-app` y `background` sin pelear con `sugov_ext`, con respaldo de valores stock por arranque (`/dev/.zram_lux_stock`) y restauración limpia al desactivar.
-  - **GPU multi-SoC:** autodetección de backend **MediaTek `ged/hal`** (índices OPP escalados dinámicamente), **Snapdragon Adreno `kgsl-3d0`** y **`devfreq` genérico** usando frecuencias exactas de `available_frequencies`.
-  - **Freno térmico escalonado con histéresis:** recorte progresivo N1/N2 ante picos de silicio (`75 °C / 83 °C`) o batería (`42.0 °C / 44.5 °C`), con relajación suave para evitar oscilaciones y detección priorizada del sensor `battery`.
-- **WebUI con pestañas (`ZRAM` y `CPU / GPU`):** telemetría en vivo de frecuencias por clúster, frecuencia/carga GPU, sensores térmicos (con estado `reposo` en autosuspensión), perfiles `Ahorro / Diario / Juegos` e interruptores independientes por **LuxNet LXP**.
-- **Instalador dual de 2 pasos por teclas de volumen:**
-  - `[1/2]` **Volumen +** Root nativo / **Volumen −** Root temporal en caliente (sin reiniciar).
-  - `[2/2]` **Volumen +** Activar CPU + GPU en perfil Diario / **Volumen −** Solo ZRAM (activables después en WebUI).
-- **Soporte OTA (`updateJson`):** manifiesto `update.json` sincronizado para KernelSU, KernelSU-Next, APatch y Magisk.
+- Gobernador integrado de CPU (EAS `uclamp`) y GPU multi-SoC (`ged/hal`, `kgsl-3d0`, `devfreq`) con freno térmico escalonado e histéresis.
+- WebUI con pestañas (`ZRAM` y `CPU / GPU`), instalador dual de 2 pasos por teclas de volumen, soporte OTA (`updateJson`) e instalador standalone `instalar-temporal.sh` para root temporal puro.
 
 ## v1.2.0
 - Instalador dual por teclas de volumen (`Vol+` root nativo / `Vol−` activación en caliente para root temporal) + soporte `--ahora` en `service.sh`.

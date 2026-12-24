@@ -260,38 +260,57 @@ detectar_soc() {
     gpu_f35="$gpu_fmin"; gpu_f50="$gpu_fmax"; gpu_f60="$gpu_fmax"; gpu_f75="$gpu_fmax"
   fi
 
-  local therm_soc="" therm_gpu="" therm_batt=""
+  local therm_soc="" therm_gpu="" therm_batt="" batt_exacto=0
   for z in /sys/class/thermal/thermal_zone*; do
     [ -r "$z/type" ] && [ -r "$z/temp" ] || continue
-    t=$(cat "$z/type" 2>/dev/null)
-    v=$(cat "$z/temp" 2>/dev/null)
+    t=""
+    read -r t < "$z/type" 2>/dev/null || continue
+    rol=""
+    case "$t" in
+      soc_max|soc-max|cpu-0-0|cpu-0-0-usr|tsens_tz_sensor0)
+        [ -z "$therm_soc" ] && rol="soc" ;;
+      *cpu*)
+        [ -z "$therm_soc" ] && rol="soc" ;;
+      gpu0|gpu-0|gpuss-0|gpuss-0-usr|*gpu*)
+        [ -z "$therm_gpu" ] && rol="gpu" ;;
+      battery)
+        rol="batt_exacto" ;;
+      batt|bms)
+        [ "$batt_exacto" -eq 0 ] && [ -z "$therm_batt" ] && rol="batt" ;;
+    esac
+    [ -z "$rol" ] && continue
+
+    v=""
+    read -r v < "$z/temp" 2>/dev/null || continue
     case "$v" in ''|*[!0-9]*) continue ;; esac
-    # Aceptar 10..115000 (cubre grados C crudos, decigrados y miligrados)
     if [ "$v" -lt 10 ] || [ "$v" -gt 115000 ]; then
       continue
     fi
     real_z=$(readlink -f "$z/temp" 2>/dev/null || echo "$z/temp")
-    case "$t" in
-      soc_max|soc-max|cpu-0-0|cpu-0-0-usr|tsens_tz_sensor0)
-        [ -z "$therm_soc" ] && therm_soc="$real_z" ;;
-      *cpu*)
-        [ -z "$therm_soc" ] && therm_soc="$real_z" ;;
+    case "$rol" in
+      soc) therm_soc="$real_z" ;;
+      gpu) therm_gpu="$real_z" ;;
+      batt_exacto) therm_batt="$real_z"; batt_exacto=1 ;;
+      batt) therm_batt="$real_z" ;;
     esac
-    case "$t" in
-      gpu0|gpu-0|gpuss-0|gpuss-0-usr|*gpu*)
-        [ -z "$therm_gpu" ] && therm_gpu="$real_z" ;;
-    esac
-    case "$t" in
-      battery)
-        therm_batt="$real_z" ;;
-      batt|bms)
-        [ -z "$therm_batt" ] && therm_batt="$real_z" ;;
-    esac
+    [ -n "$therm_soc" ] && [ -n "$therm_gpu" ] && [ "$batt_exacto" -eq 1 ] && break
   done
 
   if [ -z "$therm_batt" ] && [ -r /sys/class/power_supply/battery/temp ]; then
     therm_batt=$(readlink -f /sys/class/power_supply/battery/temp 2>/dev/null || echo "/sys/class/power_supply/battery/temp")
   fi
+
+  local ruta_brillo=""
+  for bf in /sys/class/backlight/*/brightness /sys/class/leds/*backlight*/brightness /sys/devices/platform/*/backlight/*/brightness; do
+    if [ -r "$bf" ]; then
+      real_bf=$(readlink -f "$bf" 2>/dev/null || echo "$bf")
+      case "$real_bf" in
+        /sys/devices/*|/sys/kernel/*)
+          ruta_brillo="$real_bf"
+          break ;;
+      esac
+    fi
+  done
 
   cat << SOCEOF > "$SOC_CFG"
 cpu_uclamp=$cpu_uclamp
@@ -314,6 +333,7 @@ gpu_fmax=$gpu_fmax
 therm_soc=$therm_soc
 therm_gpu=$therm_gpu
 therm_batt=$therm_batt
+ruta_brillo=$ruta_brillo
 SOCEOF
 }
 

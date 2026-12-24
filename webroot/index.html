@@ -46,6 +46,7 @@
     .stat-v { font-size: 19px; font-weight: 700; margin-top: 2px; }
     .stat-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
     .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .seg4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
     button {
       border: 1px solid var(--border); background: #182131; color: var(--txt);
       border-radius: 10px; padding: 10px 8px; font-size: 13px; font-weight: 600;
@@ -73,7 +74,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.3.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.4.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -194,13 +195,17 @@
       </div>
 
       <div class="card">
-        <div class="card-t">Perfil CPU / GPU en caliente</div>
-        <div class="seg">
+        <div class="tog-row" style="margin-bottom:8px">
+          <div class="card-t" style="margin:0">Perfil CPU / GPU en caliente</div>
+          <div class="pill" id="socEfPill">auto</div>
+        </div>
+        <div class="seg4">
+          <button id="btnSocAu" onclick="enviar('soc','auto')">Auto</button>
           <button id="btnSocAh" onclick="enviar('soc','ahorro')">Ahorro</button>
           <button id="btnSocDi" onclick="enviar('soc','diario')">Diario</button>
           <button id="btnSocJu" onclick="enviar('soc','juegos')">Juegos</button>
         </div>
-        <div class="p-desc" id="socDesc">Diario: UCLAMP 10%/max · GPU libre con freno térmico progresivo</div>
+        <div class="p-desc" id="socDesc">Auto: Diario cotidiano · Juegos al detectar 3D sostenido · Reposo al apagar pantalla</div>
       </div>
     </div>
 
@@ -224,6 +229,7 @@
       agresivo: 'Agresivo: threshold 512 B · enfriamiento 90 s · freno PSI 8.0 (máxima densidad)'
     };
     const SOC_DESCS = {
+      auto: 'Auto: cambia solo entre Diario y Juegos por carga GPU + Reposo global al apagar pantalla',
       ahorro: 'Ahorro: UCLAMP top-app máx 75% · GPU recortada 40% para menor calor y batería',
       diario: 'Diario: UCLAMP 10%/max · GPU libre con recorte térmico escalonado desde 75°C / 42°C bat.',
       juegos: 'Juegos: UCLAMP piso 30% + piso GPU moderado para FPS estables (se relaja si sube la temperatura)'
@@ -272,7 +278,7 @@
         d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
       );
 
-      document.getElementById('ver').textContent = d.version || 'v1.3.0';
+      document.getElementById('ver').textContent = d.version || 'v1.4.0';
       document.getElementById('memMb').textContent = d.mem_mb;
       document.getElementById('limitMb').textContent = d.memlimit_mb;
       document.getElementById('origMb').textContent = d.orig_mb;
@@ -333,9 +339,14 @@
       document.getElementById('gMhz').textContent = d.gpu_mhz ? (d.gpu_mhz + ' MHz') : '--';
       document.getElementById('gLoad').textContent = d.gpu_backend === 'devfreq' ? '--' : (d.gpu_load + '%');
 
+      document.getElementById('btnSocAu').classList.toggle('active', d.soc_perfil === 'auto');
       document.getElementById('btnSocAh').classList.toggle('active', d.soc_perfil === 'ahorro');
       document.getElementById('btnSocDi').classList.toggle('active', d.soc_perfil === 'diario');
       document.getElementById('btnSocJu').classList.toggle('active', d.soc_perfil === 'juegos');
+      const ef = d.soc_efectivo || d.soc_perfil || 'diario';
+      const efPill = document.getElementById('socEfPill');
+      efPill.textContent = d.soc_perfil === 'auto' ? ('auto → ' + ef) : ef;
+      efPill.className = 'pill ' + (ef === 'juegos' ? 'warn' : (ef === 'reposo' || ef === 'ahorro' ? 'ok' : ''));
       document.getElementById('socDesc').textContent = SOC_DESCS[d.soc_perfil] || '';
     }
 
