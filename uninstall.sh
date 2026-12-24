@@ -16,3 +16,11 @@ if [ -r /dev/.zram_lux_mem_stock ]; then
   [ -n "$ra_ruta" ] && [ -n "$ra_orig" ] && [ -w "$ra_ruta" ] && echo "$ra_orig" > "$ra_ruta" 2>/dev/null
   rm -f /dev/.zram_lux_mem_stock
 fi
+if [ -r /dev/.zram_lux_net_stock ]; then
+  . /dev/.zram_lux_net_stock
+  [ -n "$net_cc_orig" ] && [ -w /proc/sys/net/ipv4/tcp_congestion_control ] && echo "$net_cc_orig" > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null
+  [ -n "$net_ll_orig" ] && [ -w /proc/sys/net/ipv4/tcp_low_latency ] && echo "$net_ll_orig" > /proc/sys/net/ipv4/tcp_low_latency 2>/dev/null
+  [ -n "$net_nsl_orig" ] && [ -w /proc/sys/net/ipv4/tcp_notsent_lowat ] && echo "$net_nsl_orig" > /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null
+  [ -n "$chg_ruta" ] && [ -n "$chg_resume_val" ] && [ -w "$chg_ruta" ] && echo "$chg_resume_val" > "$chg_ruta" 2>/dev/null
+  rm -f /dev/.zram_lux_net_stock
+fi

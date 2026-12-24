@@ -431,6 +431,54 @@ MEMEOF
     *) [ "$ra_orig" -gt 0 ] && [ "$ra_orig" -lt 1024 ] && ra_juegos=1024 ;;
   esac
 
+  # Motor de red baja latencia + pausa termica de carga v1.7.0
+  local NET_STOCK="/dev/.zram_lux_net_stock"
+  local net_cc_orig="" net_cc_juegos="" net_ll_orig="" net_nsl_orig=""
+  local chg_ruta="" chg_pause_val="" chg_resume_val=""
+
+  if [ -r /proc/sys/net/ipv4/tcp_available_congestion_control ]; then
+    case " $(cat /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null) " in
+      *" bbr "*) net_cc_juegos="bbr" ;;
+    esac
+  fi
+
+  local BAT_DIR="/sys/class/power_supply/battery"
+  if [ -d "$BAT_DIR" ]; then
+    for cn in input_suspend charging_enabled battery_charging_enabled mmi_charging_enable; do
+      if [ -w "$BAT_DIR/$cn" ]; then
+        local real_c=$(readlink -f "$BAT_DIR/$cn" 2>/dev/null)
+        case "$real_c" in
+          /sys/devices/*)
+            chg_ruta="$real_c"
+            if [ "$cn" = "input_suspend" ]; then
+              chg_pause_val="1"
+              chg_resume_val="0"
+            else
+              chg_pause_val="0"
+              chg_resume_val="1"
+            fi
+            break
+            ;;
+        esac
+      fi
+    done
+  fi
+
+  if [ -r "$NET_STOCK" ]; then
+    . "$NET_STOCK"
+  else
+    [ -w /proc/sys/net/ipv4/tcp_congestion_control ] && net_cc_orig=$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)
+    [ -w /proc/sys/net/ipv4/tcp_low_latency ] && net_ll_orig=$(cat /proc/sys/net/ipv4/tcp_low_latency 2>/dev/null)
+    [ -w /proc/sys/net/ipv4/tcp_notsent_lowat ] && net_nsl_orig=$(cat /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null)
+    cat << NETEOF > "$NET_STOCK"
+net_cc_orig=$net_cc_orig
+net_ll_orig=$net_ll_orig
+net_nsl_orig=$net_nsl_orig
+chg_ruta=$chg_ruta
+chg_resume_val=$chg_resume_val
+NETEOF
+  fi
+
   cat << SOCEOF > "$SOC_CFG"
 cpu_uclamp=$cpu_uclamp
 top_min_orig=$top_min_orig
@@ -463,6 +511,13 @@ vm_vfs_orig=$vm_vfs_orig
 ra_ruta=$ra_ruta
 ra_orig=$ra_orig
 ra_juegos=$ra_juegos
+net_cc_orig=$net_cc_orig
+net_cc_juegos=$net_cc_juegos
+net_ll_orig=$net_ll_orig
+net_nsl_orig=$net_nsl_orig
+chg_ruta=$chg_ruta
+chg_pause_val=$chg_pause_val
+chg_resume_val=$chg_resume_val
 SOCEOF
 }
 

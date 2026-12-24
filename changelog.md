@@ -1,14 +1,18 @@
 # ZRAM Lux — Historial de cambios
 
+## v1.7.0
+- **Perfil de baja latencia de red en `Juegos` (`/proc/sys/net`):**
+  - Agrega el permiso `pide archivos "/proc/sys/net"` con respaldo stock único por arranque en `/dev/.zram_lux_net_stock`.
+  - Durante **Juegos**, activa `tcp_low_latency=1`, reduce `tcp_notsent_lowat=16384` para eliminar *bufferbloat* en partidas online y habilita `bbr` si el kernel lo compila pero usa otro algoritmo por defecto.
+  - Restaura todos los parámetros stock exactos al volver a `Diario`/`Auto` o al detener/desinstalar el módulo.
+- **Pausa térmica de carga en `Juegos` (universal con histéresis):**
+  - Detecta automáticamente `input_suspend`, `charging_enabled`, `battery_charging_enabled` o `mmi_charging_enable` bajo `/sys/class/power_supply/battery`.
+  - Si juegas conectado al cargador y la batería alcanza **`40.5 °C`**, pausa la entrada de carga para evitar picos térmicos y la reanuda sola al bajar a **`38.5 °C`**, al salir de `Juegos`, al apagar la pantalla o al detener/desinstalar.
+- **WebUI v1.7.0:** muestra `Red LL` y `Carga pausada` en vivo dentro de la tarjeta de Motor de Memoria cuando están activos.
+
 ## v1.6.0
-- **Térmica predictiva ($\Delta T / \Delta t$ — Nivel Preventivo):**
-  - Mide en tiempo real dentro del demonio WASM la pendiente de calentamiento de batería (ventana móvil de 30 s) y SoC (15 s) sin crear procesos ni consumir RAM extra.
-  - En `Térmico N0`, si detecta subida rápida de temperatura (`>= +0.8 °C/min` desde `39.0 °C`, `>= +0.4 °C/min` desde `40.8 °C`, o `+2.5 °C` en 15 s en SoC desde `70.0 °C`), aplica un recorte preventivo suave (~10% techo CPU y ~15% GPU, soltando el piso DRAM desde `40.5 °C`) antes de llegar al muro térmico del fabricante.
-- **Presupuesto térmico dinámico en `Juegos` (`CPU-bound` vs `GPU-bound`):**
-  - `service.sh` detecta la frecuencia máxima real del CPU del equipo (`cpu_max_mhz`) para calcular porcentaje de carga universal en cualquier gama ARM64.
-  - Tras 9 s de tendencia confirmada en `Juegos` (`N0`/`N1`): si la GPU está saturada con CPU holgada (`< 65%`), recorta techo CPU (`85%`/`75%`) para ceder margen térmico a GPU + DRAM (**Reparto GPU**); si la CPU supera `78%` con GPU ligera (`< 45%`), recorta techo/piso de GPU para priorizar CPU (**Reparto CPU**); con carga alta simultánea mantiene **Reparto Mixto**.
-- **DRAM `devfreq` inteligente:** separa la telemetría en vivo (`dram_mhz`, siempre activa) del piso `min_freq`, omitiendo escrituras cuando el gobernador `devfreq` es `userspace` para no interferir con PowerHAL/firmware en MediaTek y conservando control activo en Snapdragon/Exynos.
-- **WebUI v1.6.0:** muestra `PREDICTIVO` en la insignia térmica cuando entra el control preventivo, junto al reparto dinámico activo, estado DRAM (`DRAM auto` / `DRAM activo`) y la pendiente en vivo (`°C/m`) en la tarjeta de Motor de Memoria.
+- Térmica predictiva ($\Delta T / \Delta t$) en ventanas móviles (30 s batería / 15 s SoC) con recorte preventivo suave antes del muro térmico del fabricante.
+- Presupuesto térmico dinámico en `Juegos` (`Reparto GPU`, `Reparto CPU`, `Reparto Mixto`) usando `cpu_max_mhz` real y DRAM `devfreq` inteligente (respeta PowerHAL en kernels `userspace`).
 
 ## v1.5.0
 - Motor de memoria universal: bus DRAM (`devfreq`), caché VM (`swappiness=40`, `vfs_cache_pressure=35`) con respaldo stock único por arranque y `read_ahead_kb` inteligente en `/data`.

@@ -74,7 +74,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.6.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.7.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -292,7 +292,7 @@
         d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
       );
 
-      document.getElementById('ver').textContent = d.version || 'v1.6.0';
+      document.getElementById('ver').textContent = d.version || 'v1.7.0';
       document.getElementById('memMb').textContent = d.mem_mb;
       document.getElementById('limitMb').textContent = d.memlimit_mb;
       document.getElementById('origMb').textContent = d.orig_mb;
@@ -369,7 +369,7 @@
         const pend = (typeof d.pend_bat_dm === 'number') ? ((d.pend_bat_dm >= 0 ? '+' : '') + (d.pend_bat_dm / 10).toFixed(1) + '°C/m') : '';
         if (d.mem_boost) {
           const dTxt = d.dram_boost ? 'DRAM activo · ' : ((d.nivel_termico > 0 || d.term_prev) ? 'DRAM libre · ' : 'DRAM auto · ');
-          mInfo.textContent = dTxt + repTxt + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' (' + pend + ')' : '');
+          mInfo.textContent = dTxt + repTxt + (d.net_boost ? ' · Red LL' : '') + (d.chg_paused ? ' · Carga pausada' : '') + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' (' + pend + ')' : '');
         } else {
           const base = (d.estado === 'pausado_juegos') ? 'ZRAM en pausa' : 'Stock · ZRAM normal';
           mInfo.textContent = base + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' · ' + pend : '');
