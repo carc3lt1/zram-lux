@@ -841,7 +841,7 @@ mientras 1 == 1 {
             ticks_juego_off = 0
         } sino {
             si soc_perfil == "auto" {
-                sea via_rapida = 0
+                sea carga_juego = 0
                 sea baja_carga = 0
                 sea gl_actual = 0
 
@@ -849,14 +849,16 @@ mientras 1 == 1 {
                     gl_actual = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
                     sea g_khz = leer_col_mm(gpu_dir + "/current_freqency", 1)
                     si g_khz <= 0 { g_khz = leer_col_mm(gpu_dir + "/current_freqency", 0) }
-                    si g_khz >= 450000 {
-                        si gl_actual >= 35 { via_rapida = 1 }
+                    si g_khz >= 500000 {
+                        si gl_actual >= 55 { carga_juego = 1 }
                     }
-                    si g_khz >= 650000 {
-                        si gl_actual >= 10 { via_rapida = 1 }
+                    si g_khz >= 750000 {
+                        si gl_actual >= 40 { carga_juego = 1 }
                     }
-                    si gl_actual < 35 { baja_carga = 1 }
-                    si gl_actual >= 50 { baja_carga = 2 }
+                    si gl_actual < 40 { baja_carga = 1 }
+                    si gl_actual >= 55 {
+                        si g_khz >= 500000 { baja_carga = 2 }
+                    }
                 }
 
                 si gpu_backend == "kgsl" {
@@ -864,24 +866,30 @@ mientras 1 == 1 {
                     sea gf = leer_entero_simple(gpu_dir + "/devfreq/cur_freq")
                     si gpu_f35 > 0 {
                         si gf >= gpu_f35 {
-                            si gl_actual >= 35 { via_rapida = 1 }
+                            si gl_actual >= 55 { carga_juego = 1 }
                         }
                     } sino {
-                        si gl_actual >= 55 { via_rapida = 1 }
+                        si gl_actual >= 65 { carga_juego = 1 }
                     }
                     si gpu_f60 > 0 {
                         si gf >= gpu_f60 {
-                            si gl_actual >= 10 { via_rapida = 1 }
+                            si gl_actual >= 40 { carga_juego = 1 }
                         }
                     }
-                    si gl_actual < 35 { baja_carga = 1 }
-                    si gl_actual >= 50 { baja_carga = 2 }
+                    si gl_actual < 40 { baja_carga = 1 }
+                    si gl_actual >= 55 {
+                        si gpu_f35 > 0 {
+                            si gf >= gpu_f35 { baja_carga = 2 }
+                        } sino {
+                            baja_carga = 2
+                        }
+                    }
                 }
 
                 si gpu_backend == "devfreq" {
                     sea gf = leer_entero_simple(gpu_dir + "/cur_freq")
                     si gpu_f60 > 0 {
-                        si gf >= gpu_f60 { via_rapida = 1 }
+                        si gf >= gpu_f60 { carga_juego = 1 }
                         si gf >= gpu_f60 { baja_carga = 2 }
                     }
                     si gpu_f35 > 0 {
@@ -890,25 +898,13 @@ mientras 1 == 1 {
                 }
 
                 si auto_modo == "diario" {
-                    si via_rapida == 1 {
+                    si carga_juego == 1 {
                         ticks_juego_on = ticks_juego_on + 1
                     } sino {
                         si ticks_juego_on > 0 { ticks_juego_on = ticks_juego_on - 1 }
                     }
 
-                    si gl_actual >= 55 {
-                        ticks_carga_sost = ticks_carga_sost + 1
-                    } sino {
-                        si gl_actual < 40 {
-                            ticks_carga_sost = 0
-                        }
-                    }
-
-                    sea activar_juego = 0
-                    si ticks_juego_on >= 3 { activar_juego = 1 }
-                    si ticks_carga_sost >= 4 { activar_juego = 1 }
-
-                    si activar_juego == 1 {
+                    si ticks_juego_on >= 4 {
                         auto_modo = "juegos"
                         ticks_juego_on = 0
                         ticks_carga_sost = 0
@@ -921,7 +917,7 @@ mientras 1 == 1 {
                     si baja_carga == 2 {
                         ticks_juego_off = 0
                     }
-                    si ticks_juego_off >= 6 {
+                    si ticks_juego_off >= 5 {
                         auto_modo = "diario"
                         ticks_juego_off = 0
                         ticks_juego_on = 0
