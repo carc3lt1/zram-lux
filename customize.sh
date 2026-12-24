@@ -143,6 +143,7 @@ if [ "$MODO_ROOT" = "temporal" ]; then
     rm -f "$ACTIVO/bin/lux" "$ACTIVO/zram_gobernador.wasm" "$ACTIVO/zram_cli.wasm"
     cp -af "$MODPATH/." "$ACTIVO/"
     chmod 0755 "$ACTIVO/bin/lux" "$ACTIVO/bin/zram-ctl" "$ACTIVO/service.sh" "$ACTIVO/uninstall.sh"
+chmod 0755 "$MODPATH/bin/zram-cronos" 2>/dev/null
   fi
 
   cat << 'TMPEOF' > /data/local/tmp/zram-lux-activar.sh

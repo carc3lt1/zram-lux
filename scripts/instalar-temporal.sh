@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v1.7.0-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v1.7.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.0.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.0.0-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v1.7.0-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.0.0-arm64.zip'"
   exit 1
 fi
 
@@ -91,7 +91,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v1.7.0-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.0.0-arm64.zip'"
   exit 1
 fi
 
@@ -201,6 +201,11 @@ else
   echo "[!] Aun iniciando; consulta en unos segundos con: su -c $TMP_BASE/zram-lux-ctl.sh estado"
 fi
 echo ""
+cat << 'CRONEOF' > /data/local/tmp/zram-lux-cronos.sh
+#!/system/bin/sh
+exec /data/adb/modules/zram_lux/bin/zram-cronos "$@"
+CRONEOF
+chmod 0755 /data/local/tmp/zram-lux-cronos.sh
 echo "Atajos disponibles:"
 echo "  Control CLI : su -c '$TMP_BASE/zram-lux-ctl.sh estado'"
 echo "  Reactivar   : su -c '$TMP_BASE/zram-lux-activar.sh'  (tras reiniciar y recuperar temp-root)"

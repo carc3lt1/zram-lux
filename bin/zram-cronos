@@ -1,0 +1,134 @@
+#!/system/bin/sh
+# Calibrador puro Lux Cronos para ZRAM Lux v2.0.0 (POSIX sh, cero dependencias externas)
+
+MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+LUX="$MOD/bin/lux"
+CTL="$MOD/bin/zram-ctl"
+
+MODO_PROBAR=0
+ORIGEN="manual"
+RAM_MB=8192
+PICO_BAT=395
+PEND_DM=4
+GPU_PROM=75
+CPU_PROM=60
+
+if [ "${1:-}" = "--probar" ]; then
+  MODO_PROBAR=1
+  RAM_MB="${2:-11351}"
+  PICO_BAT="${3:-412}"
+  PEND_DM="${4:-10}"
+  GPU_PROM="${5:-85}"
+  CPU_PROM="${6:-55}"
+  TMP_LUX="${TMPDIR:-/tmp}/zram_cronos_test_$$.lux"
+else
+  ORIGEN="${1:-manual}"
+  TMP_LUX="$MOD/.cronos_tmp.lux"
+  H_JSON=$("$CTL" huella 2>/dev/null)
+  if ! printf '%s' "$H_JSON" | grep -q '"ok":true'; then
+    printf '{"ok":false,"error":"sin_huella_gobernador"}\n'
+    exit 1
+  fi
+  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"ram_mb": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && RAM_MB="$v"
+  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pico_bat": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PICO_BAT="$v"
+  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pend_dm": *\([-0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PEND_DM="$v"
+  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"gpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && GPU_PROM="$v"
+  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"cpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CPU_PROM="$v"
+fi
+
+[ "$PEND_DM" -lt 0 ] 2>/dev/null && PEND_DM=0
+[ "$RAM_MB" -le 0 ] 2>/dev/null && RAM_MB=8192
+
+cat << LUXEOF > "$TMP_LUX"
+pide cronos
+pide consola
+
+sea ram_mb = $RAM_MB
+sea pico_bat_d = $PICO_BAT
+sea pend_dm = $PEND_DM
+sea gpu_prom = $GPU_PROM
+sea cpu_prom = $CPU_PROM
+
+// 4 dimensiones = 4 x 4 x 3 x 3 = 144 universos deterministas
+sea uclamp_idx = cronos_elegir(0, 3)
+sea prev_idx = cronos_elegir(0, 3)
+sea rep_idx = cronos_elegir(0, 2)
+sea zram_idx = cronos_elegir(0, 2)
+
+sea uclamp_min = 20 + (uclamp_idx * 5)
+sea prev_bat_d = 385 + (prev_idx * 5)
+sea techo_rep = 75 + (rep_idx * 5)
+
+sea carga_extra = (uclamp_idx * 4) + (rep_idx * 3) + (prev_idx * 5)
+sea calor_proj = pico_bat_d + (pend_dm / 2) + carga_extra - 8
+
+// Techo termico adaptativo para garantizar siempre >= 1 universo valido
+sea techo_bat = 422
+si pico_bat_d + (pend_dm / 2) - 8 > 420 {
+    techo_bat = pico_bat_d + (pend_dm / 2) - 4
+}
+
+cronos_exigir(calor_proj <= techo_bat)
+cronos_exigir(pend_dm < 8 || prev_bat_d <= 395)
+cronos_exigir(ram_mb > 6144 || zram_idx >= 1)
+cronos_exigir(ram_mb < 10240 || zram_idx <= 1)
+cronos_exigir(cpu_prom < 75 || rep_idx >= 1)
+
+sea pts_fluidez = (uclamp_idx * 16) + (rep_idx * 12) + (prev_idx * 10)
+si gpu_prom >= 70 && cpu_prom < 65 {
+    pts_fluidez = pts_fluidez + ((2 - rep_idx) * 16)
+}
+si cpu_prom >= 70 {
+    pts_fluidez = pts_fluidez + (uclamp_idx * 14)
+}
+
+sea pen_calor = 0
+si calor_proj > 405 { pen_calor = (calor_proj - 405) * 4 }
+si calor_proj > 412 { pen_calor = pen_calor + ((calor_proj - 412) * 5) }
+
+sea pts_ram = 0
+si ram_mb <= 6144 && zram_idx == 2 { pts_ram = 20 }
+si ram_mb > 6144 && ram_mb < 10240 && zram_idx == 1 { pts_ram = 18 }
+si ram_mb >= 10240 && zram_idx == 1 { pts_ram = 18 }
+si ram_mb >= 10240 && zram_idx == 0 { pts_ram = 12 }
+
+cronos_puntuar(pts_fluidez + pts_ram - pen_calor)
+muestra a_texto(uclamp_min) + "," + a_texto(prev_bat_d) + "," + a_texto(techo_rep) + "," + a_texto(zram_idx) + "," + a_texto(calor_proj) + ",FIN"
+LUXEOF
+
+C_JSON=$("$LUX" cronos "$TMP_LUX" --modo mejor --json 2>/dev/null)
+rm -f "$TMP_LUX"
+
+U_EXP=$(printf '%s\n' "$C_JSON" | sed -n 's/.*"universos_explorados": *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+U_COL=$(printf '%s\n' "$C_JSON" | sed -n 's/.*"universos_colapsados": *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+PTS=$(printf '%s\n' "$C_JSON" | sed -n 's/.*"puntuacion": *\([-0-9][0-9]*\).*/\1/p' | head -n 1)
+SAL=$(printf '%s\n' "$C_JSON" | sed -n 's/.*"salida": *"\([^"]*\)".*/\1/p' | head -n 1)
+
+if [ -z "$SAL" ]; then
+  printf '{"ok":false,"error":"cronos_sin_solucion"}\n'
+  exit 1
+fi
+
+OLD_IFS="$IFS"
+IFS=','
+set -- $SAL
+IFS="$OLD_IFS"
+UCL="$1"
+PREV="$2"
+REP="$3"
+ZIDX="$4"
+CPROJ="$5"
+
+if [ "$MODO_PROBAR" -eq 1 ]; then
+  printf '{"ok":true,"modo":"probar","universos":%s,"colapsados":%s,"puntuacion":%s,"uclamp_min":%s,"prev_bat_d":%s,"techo_rep":%s,"zram_idx":%s,"calor_proj":%s}\n' \
+    "$U_EXP" "$U_COL" "$PTS" "$UCL" "$PREV" "$REP" "$ZIDX" "$CPROJ"
+  exit 0
+fi
+
+RES=$("$CTL" calibrar "${ORIGEN},${U_EXP},${U_COL},${PTS},${UCL},${PREV},${REP},${ZIDX},${CPROJ}")
+case "$ZIDX" in
+  0) "$CTL" perfil suave >/dev/null 2>&1 ;;
+  1) "$CTL" perfil equilibrado >/dev/null 2>&1 ;;
+  2) "$CTL" perfil agresivo >/dev/null 2>&1 ;;
+esac
+printf '%s\n' "$RES"

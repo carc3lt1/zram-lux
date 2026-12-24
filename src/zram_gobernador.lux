@@ -5,6 +5,7 @@ pide archivos "/dev/cpuctl"
 pide archivos "/proc/sys/vm"
 pide archivos "/proc/sys/net"
 pide archivos "/data/adb/modules/zram_lux"
+pide base_datos "/data/adb/modules/zram_lux/zram_lux.db"
 pide luxnet
 pide tiempo
 
@@ -28,6 +29,7 @@ fijo RUTA_GPU_ON = "/data/adb/modules/zram_lux/gpu_on.txt"
 fijo RUTA_TOKEN = "/data/adb/modules/zram_lux/token"
 fijo RUTA_ADDR = "/data/adb/modules/zram_lux/luxnet.addr"
 fijo RUTA_ESTADO = "/data/adb/modules/zram_lux/estado.txt"
+fijo RUTA_DB = "/data/adb/modules/zram_lux/zram_lux.db"
 
 fijo RUTA_TOP_MIN = "/dev/cpuctl/top-app/cpu.uclamp.min"
 fijo RUTA_TOP_MAX = "/dev/cpuctl/top-app/cpu.uclamp.max"
@@ -125,7 +127,7 @@ funcion restaurar_cpu_stock(soporta: entero, t_min: texto, t_max: texto, t_lat: 
     retorna 1
 }
 
-funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto) -> texto {
+funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto, uclamp_j: texto, techo_rep_j: texto) -> texto {
     si soporta == 0 { retorna "no_soportado" }
     sea t_min = "10.00"
     sea t_max = "max"
@@ -145,14 +147,14 @@ funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, t
         bg_max = "30.00"
     }
     si perfil_ef == "juegos" {
-        t_min = "30.00"
+        t_min = uclamp_j
         t_max = "max"
         t_lat = "1"
         bg_max = "25.00"
         si nivel_t == 0 {
             si reparto == "gpu" {
                 t_min = "15.00"
-                t_max = "85.00"
+                t_max = techo_rep_j
             }
         }
     }
@@ -506,6 +508,81 @@ sea sh2 = 0
 sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
+
+// Caja Negra SQLite + Calibracion Cronos v2.0.0
+sea db_id = 0
+sea db_ok = 0
+sea ses_total_guardadas = 0
+sea cronos_ok = 0
+sea cronos_origen = "stock"
+sea cronos_univ = 0
+sea cronos_colap = 0
+sea cronos_pts = 0
+sea cronos_uclamp = 30
+sea cronos_uclamp_txt = "30.00"
+sea cronos_prev_bat = 390
+sea cronos_techo_rep = 85
+sea cronos_techo_rep_txt = "85.00"
+sea cronos_zram_idx = 1
+sea cronos_cproj = 0
+
+sea ses_activa = 0
+sea ses_ini_ms = 0
+sea ses_dur_s = 0
+sea ses_pico_bat = 0
+sea ses_pico_soc = 0
+sea ses_max_pend = 0
+sea ses_gpu_sum = 0
+sea ses_cpu_sum = 0
+sea ses_muestras = 0
+sea ses_s_n0 = 0
+sea ses_s_prev = 0
+sea ses_s_n1 = 0
+sea ses_s_n2 = 0
+sea ses_chg_paus = 0
+sea ses_ahorro_ini = 0
+
+intentar {
+    db_id = db_abrir(RUTA_DB)
+    intentar {
+        sea r_wal = db_consultar(db_id, "PRAGMA journal_mode=WAL", [])
+    } capturar e_wal {
+    }
+    intentar {
+        sea r_syn = db_ejecutar(db_id, "PRAGMA synchronous=NORMAL", [])
+    } capturar e_syn {
+    }
+    sea r_t1 = db_ejecutar(db_id, "CREATE TABLE IF NOT EXISTS sesiones_juego (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, dur_s INTEGER, pico_bat_d INTEGER, pico_soc_d INTEGER, max_pend_dm INTEGER, gpu_prom INTEGER, cpu_prom INTEGER, s_n0 INTEGER, s_prev INTEGER, s_n1 INTEGER, s_n2 INTEGER, chg_pausado INTEGER, zram_ahorro_mb INTEGER, nota INTEGER)", [])
+    sea r_t2 = db_ejecutar(db_id, "CREATE TABLE IF NOT EXISTS calibracion_cronos (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, origen TEXT, universos INTEGER, colapsados INTEGER, puntuacion INTEGER, uclamp_min INTEGER, prev_bat_d INTEGER, techo_rep INTEGER, zram_idx INTEGER, calor_proj INTEGER)", [])
+    sea cnt_s = db_consultar_uno(db_id, "SELECT COUNT(*) AS n FROM sesiones_juego", [])
+    ses_total_guardadas = a_entero(cnt_s["n"])
+    sea cnt_c = db_consultar_uno(db_id, "SELECT COUNT(*) AS n FROM calibracion_cronos", [])
+    si a_entero(cnt_c["n"]) > 0 {
+        sea uc = db_consultar_uno(db_id, "SELECT origen, universos, colapsados, puntuacion, uclamp_min, prev_bat_d, techo_rep, zram_idx, calor_proj FROM calibracion_cronos ORDER BY id DESC LIMIT 1", [])
+        cronos_origen = uc["origen"]
+        cronos_univ = a_entero(uc["universos"])
+        cronos_colap = a_entero(uc["colapsados"])
+        cronos_pts = a_entero(uc["puntuacion"])
+        sea u_l = a_entero(uc["uclamp_min"])
+        si u_l >= 15 && u_l <= 45 {
+            cronos_uclamp = u_l
+            cronos_uclamp_txt = a_texto(u_l) + ".00"
+        }
+        sea p_l = a_entero(uc["prev_bat_d"])
+        si p_l >= 375 && p_l <= 410 { cronos_prev_bat = p_l }
+        sea r_l = a_entero(uc["techo_rep"])
+        si r_l >= 70 && r_l <= 95 {
+            cronos_techo_rep = r_l
+            cronos_techo_rep_txt = a_texto(r_l) + ".00"
+        }
+        cronos_zram_idx = a_entero(uc["zram_idx"])
+        cronos_cproj = a_entero(uc["calor_proj"])
+        cronos_ok = 1
+    }
+    db_ok = 1
+} capturar e_db_init {
+    db_ok = 0
+}
 sea reparto_pend = "mix"
 sea ticks_rep = 0
 sea cpu_pct_ult = 0
@@ -812,7 +889,7 @@ mientras 1 == 1 {
                             si cpu_uclamp_ok == 1 {
                                 cpu_on = 1
                                 ok = escribir_archivo(RUTA_CPU_ON, "1\n")
-                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
                                 nota = "cpu_activado"
                             } sino {
                                 nota = "cpu_no_soportado"
@@ -877,7 +954,7 @@ mientras 1 == 1 {
                             nota = "soc_juegos"
                         }
                         si cpu_on == 1 {
-                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
+                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
                         }
                         si gpu_on == 1 {
                             gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
@@ -1003,6 +1080,96 @@ mientras 1 == 1 {
                         nota = "reanudado"
                     }
 
+                    sea resp_custom = 0
+
+                    si cmd == "huella" {
+                        sea h_n = 0
+                        sea h_bat = 395
+                        sea h_pend = 4
+                        sea h_gpu = 75
+                        sea h_cpu = 60
+                        si db_ok == 1 {
+                            intentar {
+                                sea hm = db_consultar_uno(db_id, "SELECT COUNT(*) AS n, COALESCE(CAST(ROUND(AVG(pico_bat_d)) AS INTEGER), 395) AS pico_bat, COALESCE(CAST(ROUND(AVG(max_pend_dm)) AS INTEGER), 4) AS pend_dm, COALESCE(CAST(ROUND(AVG(gpu_prom)) AS INTEGER), 75) AS gpu_prom, COALESCE(CAST(ROUND(AVG(cpu_prom)) AS INTEGER), 60) AS cpu_prom FROM (SELECT pico_bat_d, max_pend_dm, gpu_prom, cpu_prom FROM sesiones_juego ORDER BY id DESC LIMIT 5)", [])
+                                h_n = a_entero(hm["n"])
+                                h_bat = a_entero(hm["pico_bat"])
+                                h_pend = a_entero(hm["pend_dm"])
+                                h_gpu = a_entero(hm["gpu_prom"])
+                                h_cpu = a_entero(hm["cpu_prom"])
+                            } capturar e_huella {
+                            }
+                        }
+                        sea jh = "{\"ok\":true,\"db_ok\":" + a_texto(db_ok)
+                        jh = jh + ",\"ram_mb\":" + a_texto(ram_mb)
+                        jh = jh + ",\"cpu_max_mhz\":" + a_texto(cpu_max_mhz)
+                        jh = jh + ",\"sesiones\":" + a_texto(h_n)
+                        jh = jh + ",\"pico_bat\":" + a_texto(h_bat)
+                        jh = jh + ",\"pend_dm\":" + a_texto(h_pend)
+                        jh = jh + ",\"gpu_prom\":" + a_texto(h_gpu)
+                        jh = jh + ",\"cpu_prom\":" + a_texto(h_cpu) + "}"
+                        ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(jh))
+                        resp_custom = 1
+                    }
+
+                    si cmd == "historial" {
+                        sea j_ses = "[]"
+                        sea j_cal = "[]"
+                        si db_ok == 1 {
+                            intentar {
+                                j_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 8", [])
+                                j_cal = db_consultar(db_id, "SELECT id, ts_ms, origen, universos, colapsados, puntuacion, uclamp_min, prev_bat_d, techo_rep, zram_idx, calor_proj FROM calibracion_cronos ORDER BY id DESC LIMIT 3", [])
+                            } capturar e_hist {
+                            }
+                        }
+                        sea jhi = "{\"ok\":true,\"db_ok\":" + a_texto(db_ok) + ",\"sesiones\":" + j_ses + ",\"calibraciones\":" + j_cal + "}"
+                        ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(jhi))
+                        resp_custom = 1
+                    }
+
+                    si cmd == "calibrar" {
+                        sea p_cal = dividir(arg, ",")
+                        si longitud(p_cal) >= 9 {
+                            sea c_orig = p_cal[0]
+                            sea c_un = a_entero(p_cal[1])
+                            sea c_co = a_entero(p_cal[2])
+                            sea c_pt = a_entero(p_cal[3])
+                            sea c_uc = a_entero(p_cal[4])
+                            sea c_pr = a_entero(p_cal[5])
+                            sea c_rp = a_entero(p_cal[6])
+                            sea c_zr = a_entero(p_cal[7])
+                            sea c_cp = a_entero(p_cal[8])
+                            si c_uc >= 15 && c_uc <= 45 {
+                                cronos_uclamp = c_uc
+                                cronos_uclamp_txt = a_texto(c_uc) + ".00"
+                            }
+                            si c_pr >= 375 && c_pr <= 410 { cronos_prev_bat = c_pr }
+                            si c_rp >= 70 && c_rp <= 95 {
+                                cronos_techo_rep = c_rp
+                                cronos_techo_rep_txt = a_texto(c_rp) + ".00"
+                            }
+                            cronos_origen = c_orig
+                            cronos_univ = c_un
+                            cronos_colap = c_co
+                            cronos_pts = c_pt
+                            cronos_zram_idx = c_zr
+                            cronos_cproj = c_cp
+                            cronos_ok = 1
+                            si db_ok == 1 {
+                                intentar {
+                                    sea r_cal = db_ejecutar(db_id, "INSERT INTO calibracion_cronos (ts_ms, origen, universos, colapsados, puntuacion, uclamp_min, prev_bat_d, techo_rep, zram_idx, calor_proj) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ahora_ms()), cronos_origen, a_texto(cronos_univ), a_texto(cronos_colap), a_texto(cronos_pts), a_texto(cronos_uclamp), a_texto(cronos_prev_bat), a_texto(cronos_techo_rep), a_texto(cronos_zram_idx), a_texto(cronos_cproj)])
+                                } capturar e_cal {
+                                }
+                            }
+                            si cpu_on == 1 {
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
+                            }
+                            nota = "calibrado_cronos"
+                        } sino {
+                            nota = "calibrar_invalido"
+                        }
+                    }
+
+                    si resp_custom == 0 {
                     // Telemetria ZRAM + CPU + GPU en vivo
                     sea v_orig_mb = leer_col_mm(RUTA_MM, 0) / 1048576
                     sea v_compr_mb = leer_col_mm(RUTA_MM, 1) / 1048576
@@ -1041,7 +1208,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v1.7.0\""
+                    j = j + ",\"version\":\"v2.0.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1104,9 +1271,23 @@ mientras 1 == 1 {
                     j = j + ",\"chg_paused\":" + a_texto(chg_paused)
                     j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
                     j = j + ",\"luxnet_id\":\"" + mi_id + "\""
+                    j = j + ",\"db_ok\":" + a_texto(db_ok)
+                    j = j + ",\"sesiones_n\":" + a_texto(ses_total_guardadas)
+                    j = j + ",\"ses_activa\":" + a_texto(ses_activa)
+                    j = j + ",\"cronos_ok\":" + a_texto(cronos_ok)
+                    j = j + ",\"cronos_origen\":\"" + cronos_origen + "\""
+                    j = j + ",\"cronos_univ\":" + a_texto(cronos_univ)
+                    j = j + ",\"cronos_colap\":" + a_texto(cronos_colap)
+                    j = j + ",\"cronos_pts\":" + a_texto(cronos_pts)
+                    j = j + ",\"cronos_uclamp\":" + a_texto(cronos_uclamp)
+                    j = j + ",\"cronos_prev_bat\":" + a_texto(cronos_prev_bat)
+                    j = j + ",\"cronos_techo_rep\":" + a_texto(cronos_techo_rep)
+                    j = j + ",\"cronos_zram_idx\":" + a_texto(cronos_zram_idx)
+                    j = j + ",\"cronos_cproj\":" + a_texto(cronos_cproj)
                     j = j + ",\"nota\":\"" + nota + "\"}"
 
                     ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(j))
+                    }
                 }
             }
         } capturar err_lxp {
@@ -1370,7 +1551,7 @@ mientras 1 == 1 {
             } sino {
                 sea db_30 = bh0 - bh9
                 sea disparar_p = 0
-                si tb_act >= 390 {
+                si tb_act >= cronos_prev_bat {
                     si db_30 >= 4 { disparar_p = 1 }
                 }
                 si tb_act >= 408 {
@@ -1511,7 +1692,7 @@ mientras 1 == 1 {
         }
         si aplicar_ahora == 1 {
             si cpu_on == 1 {
-                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
+                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
             }
             si gpu_on == 1 {
                 gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
@@ -1648,6 +1829,81 @@ mientras 1 == 1 {
                     }
                 }
                 dram_boost_on = 0
+            }
+        }
+
+        // B6. Caja Negra SQLite: acumula en RAM en Juegos y persiste en 1 INSERT al salir
+        sea en_partida = 0
+        si soc_efectivo == "juegos" {
+            si pantalla_off == 0 { en_partida = 1 }
+        }
+        si en_partida == 1 {
+            sea s_tsoc = leer_temp_mc(ruta_therm_soc) / 100
+            sea s_gload = 0
+            si gpu_backend == "ged" { s_gload = leer_col_mm(gpu_dir + "/gpu_utilization", 0) }
+            si gpu_backend == "kgsl" { s_gload = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage") }
+
+            si ses_activa == 0 {
+                ses_activa = 1
+                ses_ini_ms = t_ahora
+                ses_dur_s = 0
+                ses_pico_bat = t_bat_ult
+                ses_pico_soc = s_tsoc
+                ses_max_pend = pend_bat_dm
+                ses_gpu_sum = 0
+                ses_cpu_sum = 0
+                ses_muestras = 0
+                ses_s_n0 = 0
+                ses_s_prev = 0
+                ses_s_n1 = 0
+                ses_s_n2 = 0
+                ses_chg_paus = 0
+                ses_ahorro_ini = ahorro_total_mb
+            }
+            ses_dur_s = ses_dur_s + 3
+            ses_muestras = ses_muestras + 1
+            si t_bat_ult > ses_pico_bat { ses_pico_bat = t_bat_ult }
+            si s_tsoc > ses_pico_soc { ses_pico_soc = s_tsoc }
+            si pend_bat_dm > ses_max_pend { ses_max_pend = pend_bat_dm }
+            ses_gpu_sum = ses_gpu_sum + s_gload
+            ses_cpu_sum = ses_cpu_sum + cpu_pct_ult
+            si nivel_termico >= 2 {
+                ses_s_n2 = ses_s_n2 + 3
+            } sino si nivel_termico == 1 {
+                ses_s_n1 = ses_s_n1 + 3
+            } sino si term_prev == 1 {
+                ses_s_prev = ses_s_prev + 3
+            } sino {
+                ses_s_n0 = ses_s_n0 + 3
+            }
+            si chg_paused == 1 { ses_chg_paus = 1 }
+        } sino {
+            si ses_activa == 1 {
+                si ses_dur_s >= 9 {
+                    si db_ok == 1 {
+                        sea m_div = ses_muestras
+                        si m_div <= 0 { m_div = 1 }
+                        sea g_pr = ses_gpu_sum / m_div
+                        sea c_pr = ses_cpu_sum / m_div
+                        sea ah_ses = ahorro_total_mb - ses_ahorro_ini
+                        si ah_ses < 0 { ah_ses = 0 }
+                        sea nota_s = 100
+                        nota_s = nota_s - ((ses_s_prev * 12) / ses_dur_s)
+                        nota_s = nota_s - ((ses_s_n1 * 35) / ses_dur_s)
+                        nota_s = nota_s - ((ses_s_n2 * 70) / ses_dur_s)
+                        si ses_pico_bat > 410 {
+                            nota_s = nota_s - ((ses_pico_bat - 410) / 2)
+                        }
+                        si nota_s < 10 { nota_s = 10 }
+                        si nota_s > 100 { nota_s = 100 }
+                        intentar {
+                            sea r_ins = db_ejecutar(db_id, "INSERT INTO sesiones_juego (ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ses_ini_ms), a_texto(ses_dur_s), a_texto(ses_pico_bat), a_texto(ses_pico_soc), a_texto(ses_max_pend), a_texto(g_pr), a_texto(c_pr), a_texto(ses_s_n0), a_texto(ses_s_prev), a_texto(ses_s_n1), a_texto(ses_s_n2), a_texto(ses_chg_paus), a_texto(ah_ses), a_texto(nota_s)])
+                            ses_total_guardadas = ses_total_guardadas + 1
+                        } capturar e_ins {
+                        }
+                    }
+                }
+                ses_activa = 0
             }
         }
     }

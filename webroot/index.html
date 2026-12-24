@@ -29,7 +29,7 @@
     .pill.ok { color: var(--ok); border-color: #1f4d32; background: #102419; }
     .pill.warn { color: var(--warn); border-color: #543b14; background: #261b0b; }
     .pill.err { color: var(--err); border-color: #5b1d1d; background: #291111; }
-    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tabs { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
     .tab-btn { padding: 10px; border-radius: 12px; font-size: 13px; font-weight: 700; }
     .panel { display: none; flex-direction: column; gap: 12px; }
     .panel.show { display: flex; }
@@ -68,13 +68,30 @@
       pointer-events: none; transition: opacity .2s;
     }
     .toast.show { opacity: 1; }
+  
+    .cr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .cr-box{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:9px 11px}
+    .cr-lbl{font-size:11px;color:var(--muted);margin-bottom:3px}
+    .cr-val{font-size:16px;font-weight:700}
+    .ses-item{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:10px 12px;margin-top:8px}
+    .ses-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600}
+    .ses-sub{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45}
+    .tbar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.08);margin-top:7px}
+    .tbar-n0{background:#22c55e}
+    .tbar-pr{background:#38bdf8}
+    .tbar-n1{background:#f59e0b}
+    .tbar-n2{background:#ef4444}
+    .cap-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .cap-tag{font-size:11px;font-family:monospace;padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:var(--muted)}
+    .cr-actions{display:flex;gap:8px;margin-top:12px}
+    .cr-actions button{flex:1}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.7.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.0.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -83,6 +100,7 @@
     <div class="tabs">
       <button class="tab-btn active" id="tabZramBtn" onclick="verTab('zram')">ZRAM</button>
       <button class="tab-btn" id="tabSocBtn" onclick="verTab('soc')">CPU / GPU</button>
+      <button class="tab-btn" id="tabCronosBtn" onclick="verTab('cronos')">Cronos</button>
     </div>
 
     <!-- PANEL ZRAM -->
@@ -197,7 +215,7 @@
       <div class="card">
         <div class="tog-row">
           <div>
-            <div class="card-t" style="margin-bottom:2px">MOTOR DE MEMORIA (DRAM / VM)</span>)</div>
+            <div class="card-t" style="margin-bottom:2px">Motor de Memoria (DRAM / VM)</div>
             <div class="stat-s" id="memInfo">--</div>
           </div>
           <span id="memPill" class="pill">Stock</span>
@@ -223,7 +241,60 @@
       </div>
     </div>
 
-    <div class="foot">
+    
+    <div class="panel" id="panelCronos">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div>
+            <div class="card-t" style="margin-bottom:2px">Cerebro Cronos (WASM puro)</div>
+            <div class="stat-s" id="cronosMeta">Sin calibrar aún · usando valores base</div>
+          </div>
+          <div class="pill" id="cronosPill">Stock</div>
+        </div>
+        <div class="cr-grid">
+          <div class="cr-box"><div class="cr-lbl">Piso CPU Juegos</div><div class="cr-val" id="crUclamp">30%</div></div>
+          <div class="cr-box"><div class="cr-lbl">Predictivo Batería</div><div class="cr-val" id="crPrev">39.0°C</div></div>
+          <div class="cr-box"><div class="cr-lbl">Reparto CPU (GPU alta)</div><div class="cr-val" id="crRep">85%</div></div>
+          <div class="cr-box"><div class="cr-lbl">Calor Proyectado</div><div class="cr-val" id="crCproj">--</div></div>
+        </div>
+        <div class="cr-actions">
+          <button id="btnCronos" class="on" onclick="calibrarCronos()">Calibrar con Cronos</button>
+          <button onclick="cargarHistorial(true)">Actualizar</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div class="card-t" style="margin:0">Caja Negra · Últimas Partidas</div>
+          <div class="pill" id="dbPill">SQLite</div>
+        </div>
+        <div id="listaSesiones">
+          <div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 9 s) se guarda automáticamente.</div>
+        </div>
+        <div class="stat-s" style="margin-top:8px">Barra térmica: <span style="color:#22c55e">■ N0</span> · <span style="color:#38bdf8">■ Predictivo</span> · <span style="color:#f59e0b">■ N1</span> · <span style="color:#ef4444">■ N2</span></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div class="card-t" style="margin:0">Transparencia Sandbox (pide)</div>
+          <div class="pill ok">Auditado</div>
+        </div>
+        <div class="cap-list">
+          <span class="cap-tag">archivos(/sys/devices)</span>
+          <span class="cap-tag">archivos(/sys/kernel)</span>
+          <span class="cap-tag">archivos(/proc/pressure)</span>
+          <span class="cap-tag">archivos(/dev/cpuctl)</span>
+          <span class="cap-tag">archivos(/proc/sys/vm)</span>
+          <span class="cap-tag">archivos(/proc/sys/net)</span>
+          <span class="cap-tag">base_datos(zram_lux.db)</span>
+          <span class="cap-tag">luxnet</span>
+          <span class="cap-tag">cronos (puro)</span>
+        </div>
+        <div class="p-desc" style="margin-top:8px">Sin acceso a /data/data, almacenamiento personal ni internet saliente. Cronos ejecuta 144 universos en aislamiento puro sin disco ni red.</div>
+      </div>
+    </div>
+
+<div class="foot">
       LuxNet: <span id="luxAddr">--</span><br>
       Nodo: <span id="luxId">--</span>
     </div>
@@ -233,6 +304,10 @@
 
   <script>
     const CTL = '/data/adb/modules/zram_lux/bin/zram-ctl';
+    const CRONOS_BIN = '/data/adb/modules/zram_lux/bin/zram-cronos';
+    let cargandoHist = false;
+    let ultSesN = -1;
+    let tabActual = 'zram';
     let ocupado = false;
     let estaPausado = 0;
     let cpuOn = 0, gpuOn = 0;
@@ -250,10 +325,14 @@
     };
 
     function verTab(t) {
-      document.getElementById('panelZram').classList.toggle('show', t === 'zram');
-      document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
+      tabActual = t;
       document.getElementById('tabZramBtn').classList.toggle('active', t === 'zram');
       document.getElementById('tabSocBtn').classList.toggle('active', t === 'soc');
+      document.getElementById('tabCronosBtn').classList.toggle('active', t === 'cronos');
+      document.getElementById('panelZram').classList.toggle('show', t === 'zram');
+      document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
+      document.getElementById('panelCronos').classList.toggle('show', t === 'cronos');
+      if (t === 'cronos') cargarHistorial(false);
     }
 
     function toast(msg) {
@@ -389,6 +468,45 @@
       efPill.textContent = d.soc_perfil === 'auto' ? ('auto → ' + ef) : ef;
       efPill.className = 'pill ' + (ef === 'juegos' ? 'warn' : (ef === 'reposo' || ef === 'ahorro' ? 'ok' : ''));
       document.getElementById('socDesc').textContent = SOC_DESCS[d.soc_perfil] || '';
+      const verEl = document.getElementById('ver');
+      if (verEl && d.version) verEl.textContent = d.version;
+
+      const crPill = document.getElementById('cronosPill');
+      const crMeta = document.getElementById('cronosMeta');
+      if (crPill && crMeta) {
+        if (d.cronos_ok) {
+          crPill.textContent = 'Calibrado';
+          crPill.className = 'pill ok';
+          crMeta.textContent = d.cronos_univ + ' universos · ' + d.cronos_colap + ' colapsados · pts ' + d.cronos_pts + ' (' + (d.cronos_origen || 'manual') + ')';
+        } else {
+          crPill.textContent = 'Stock';
+          crPill.className = 'pill';
+          crMeta.textContent = 'Sin calibrar aún · pulsa para optimizar con tu huella térmica';
+        }
+      }
+      const elUc = document.getElementById('crUclamp');
+      if (elUc && d.cronos_uclamp) elUc.textContent = d.cronos_uclamp + '%';
+      const elPr = document.getElementById('crPrev');
+      if (elPr && d.cronos_prev_bat) elPr.textContent = (d.cronos_prev_bat / 10).toFixed(1) + '°C';
+      const elRp = document.getElementById('crRep');
+      if (elRp && d.cronos_techo_rep) elRp.textContent = d.cronos_techo_rep + '%';
+      const elCp = document.getElementById('crCproj');
+      if (elCp) elCp.textContent = d.cronos_cproj ? ((d.cronos_cproj / 10).toFixed(1) + '°C') : '--';
+
+      const dbPill = document.getElementById('dbPill');
+      if (dbPill) {
+        if (d.db_ok) {
+          dbPill.textContent = (d.ses_activa ? 'Grabando · ' : '') + (d.sesiones_n || 0) + ' ses.';
+          dbPill.className = d.ses_activa ? 'pill warn' : 'pill ok';
+        } else {
+          dbPill.textContent = 'Sin BD';
+          dbPill.className = 'pill err';
+        }
+      }
+      if (typeof d.sesiones_n === 'number' && d.sesiones_n !== ultSesN) {
+        ultSesN = d.sesiones_n;
+        if (tabActual === 'cronos') cargarHistorial(false);
+      }
     }
 
     async function enviar(cmd, arg, silencioso) {
@@ -415,6 +533,83 @@
     function togglePausa() { enviar(estaPausado ? 'reanudar' : 'pausar', ''); }
     function toggleCpu() { enviar('cpu', cpuOn ? 'off' : 'on'); }
     function toggleGpu() { enviar('gpu', gpuOn ? 'off' : 'on'); }
+
+    function fmtDur(seg) {
+      const s = Number(seg) || 0;
+      if (s < 60) return s + ' s';
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m + 'm ' + (r < 10 ? '0' : '') + r + 's';
+    }
+
+    function renderSesiones(ses) {
+      const box = document.getElementById('listaSesiones');
+      if (!box) return;
+      if (!Array.isArray(ses) || ses.length === 0) {
+        box.innerHTML = '<div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 9 s) se guarda automáticamente.</div>';
+        return;
+      }
+      box.innerHTML = ses.map(s => {
+        const tot = Math.max(1, Number(s.dur_s) || 1);
+        const p0 = Math.round(((Number(s.s_n0) || 0) * 100) / tot);
+        const pp = Math.round(((Number(s.s_prev) || 0) * 100) / tot);
+        const p1 = Math.round(((Number(s.s_n1) || 0) * 100) / tot);
+        const p2 = Math.max(0, 100 - p0 - pp - p1);
+        const nota = Number(s.nota) || 0;
+        const nCls = nota >= 85 ? 'ok' : (nota >= 65 ? 'warn' : 'err');
+        const bat = s.pico_bat_d ? ((s.pico_bat_d / 10).toFixed(1) + '°C') : '--';
+        const soc = s.pico_soc_d ? ((s.pico_soc_d / 10).toFixed(1) + '°C') : '--';
+        const chg = s.chg_pausado ? ' · Carga pausada' : '';
+        return '<div class="ses-item">'
+          + '<div class="ses-top"><span>Partida #' + s.id + ' · ' + fmtDur(s.dur_s) + '</span>'
+          + '<span class="pill ' + nCls + '">Nota ' + nota + '/100</span></div>'
+          + '<div class="ses-sub">Pico Bat ' + bat + ' · SoC ' + soc + ' · GPU ' + (s.gpu_prom || 0) + '% · CPU ' + (s.cpu_prom || 0) + '%' + chg + '</div>'
+          + '<div class="tbar">'
+          + '<div class="tbar-n0" style="width:' + p0 + '%"></div>'
+          + '<div class="tbar-pr" style="width:' + pp + '%"></div>'
+          + '<div class="tbar-n1" style="width:' + p1 + '%"></div>'
+          + '<div class="tbar-n2" style="width:' + p2 + '%"></div>'
+          + '</div></div>';
+      }).join('');
+    }
+
+    async function cargarHistorial(mostrarToast) {
+      if (cargandoHist) return;
+      cargandoHist = true;
+      try {
+        const out = await ksuExec(CTL + ' historial');
+        const idx = out.indexOf('{');
+        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!json.ok) throw new Error(json.error || 'Error SQLite');
+        renderSesiones(json.sesiones || []);
+        if (mostrarToast) toast('Historial actualizado');
+      } catch (e) {
+        if (mostrarToast) toast(e.message || 'Sin acceso a historial');
+      } finally {
+        cargandoHist = false;
+      }
+    }
+
+    async function calibrarCronos() {
+      if (ocupado) return;
+      ocupado = true;
+      const btn = document.getElementById('btnCronos');
+      if (btn) { btn.disabled = true; btn.textContent = 'Explorando 144 universos...'; }
+      try {
+        const out = await ksuExec(CRONOS_BIN + ' manual');
+        const idx = out.indexOf('{');
+        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!json.ok) throw new Error(json.error || 'Error Cronos');
+        pintar(json);
+        toast('Cronos listo: ' + json.cronos_univ + ' universos · pts ' + json.cronos_pts);
+      } catch (e) {
+        toast(e.message || 'Error al calibrar');
+      } finally {
+        ocupado = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'Calibrar con Cronos'; }
+      }
+      cargarHistorial(false);
+    }
 
     enviar('estado', '', true);
     setInterval(() => enviar('estado', '', true), 3500);

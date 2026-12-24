@@ -42,6 +42,7 @@ ARCHIVOS=(
   uninstall.sh
   bin/lux
   bin/zram-ctl
+  bin/zram-cronos
   src/zram_gobernador.lux
   src/zram_cli.lux
   zram_gobernador.wasm

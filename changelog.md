@@ -1,31 +1,34 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.0.0
+- **Cerebro Optimizador Lux Cronos (`bin/zram-cronos` — WASM puro):**
+  - Nuevo calibrador determinista 100% POSIX (`pide cronos`, sin disco ni red) que explora **144 universos** de configuración `(piso uclamp Juegos, umbral predictivo de batería, techo CPU en reparto GPU y perfil ZRAM)` a partir de la huella térmica real del dispositivo.
+  - Aplica los parámetros ganadores en caliente vía LuxNet (`calibrar`) y los persiste entre reinicios sin sobrecargar el bucle de partidas.
+- **Caja Negra persistente en SQLite (`zram_lux.db` en modo WAL):**
+  - Nuevo permiso sandboxeado `pide base_datos "/data/adb/modules/zram_lux/zram_lux.db"`.
+  - Acumula cada partida en RAM (cero escrituras mientras juegas) y guarda un resumen único al salir (duración, picos de batería/SoC, promedios GPU/CPU, tiempos en `N0 / Predictivo / N1 / N2`, pausa de carga, ahorro ZRAM y **nota de estabilidad 0–100**).
+  - Nuevos comandos LuxNet: `huella`, `historial` y `calibrar`.
+- **WebUI v2.0.0 (3 pestañas):**
+  - Nueva pestaña **Cronos** con tarjeta de **Cerebro Cronos** (universos explorados/colapsados + botón **Calibrar con Cronos**), **Caja Negra · Últimas Partidas** con barra térmica segmentada y panel de **Transparencia Sandbox (`pide`)**.
+  - Atajo adicional en root temporal: `/data/local/tmp/zram-lux-cronos.sh`.
+
 ## v1.7.0
-- **Perfil de baja latencia de red en `Juegos` (`/proc/sys/net`):**
-  - Agrega el permiso `pide archivos "/proc/sys/net"` con respaldo stock único por arranque en `/dev/.zram_lux_net_stock`.
-  - Durante **Juegos**, activa `tcp_low_latency=1`, reduce `tcp_notsent_lowat=16384` para eliminar *bufferbloat* en partidas online y habilita `bbr` si el kernel lo compila pero usa otro algoritmo por defecto.
-  - Restaura todos los parámetros stock exactos al volver a `Diario`/`Auto` o al detener/desinstalar el módulo.
-- **Pausa térmica de carga en `Juegos` (universal con histéresis):**
-  - Detecta automáticamente `input_suspend`, `charging_enabled`, `battery_charging_enabled` o `mmi_charging_enable` bajo `/sys/class/power_supply/battery`.
-  - Si juegas conectado al cargador y la batería alcanza **`40.5 °C`**, pausa la entrada de carga para evitar picos térmicos y la reanuda sola al bajar a **`38.5 °C`**, al salir de `Juegos`, al apagar la pantalla o al detener/desinstalar.
-- **WebUI v1.7.0:** muestra `Red LL` y `Carga pausada` en vivo dentro de la tarjeta de Motor de Memoria cuando están activos.
+- Perfil de baja latencia de red (`/proc/sys/net`: `tcp_low_latency=1`, `tcp_notsent_lowat=16384`, `bbr`) en `Juegos` con respaldo stock único por arranque y pausa térmica de carga con histéresis (`40.5 °C` / `38.5 °C`).
 
 ## v1.6.0
-- Térmica predictiva ($\Delta T / \Delta t$) en ventanas móviles (30 s batería / 15 s SoC) con recorte preventivo suave antes del muro térmico del fabricante.
-- Presupuesto térmico dinámico en `Juegos` (`Reparto GPU`, `Reparto CPU`, `Reparto Mixto`) usando `cpu_max_mhz` real y DRAM `devfreq` inteligente (respeta PowerHAL en kernels `userspace`).
+- Térmica predictiva ($\Delta T / \Delta t$) en ventanas móviles (30 s batería / 15 s SoC) y presupuesto térmico dinámico CPU vs GPU (`Reparto GPU / CPU / Mixto`).
 
 ## v1.5.0
-- Motor de memoria universal: bus DRAM (`devfreq`), caché VM (`swappiness=40`, `vfs_cache_pressure=35`) con respaldo stock único por arranque y `read_ahead_kb` inteligente en `/data`.
-- Coordinación ZRAM ↔ Contexto (pausa automática durante `Juegos` y limpieza adelantada en `Reposo`) y modo `Auto` combinado GPU + CPU.
+- Motor de memoria universal (bus DRAM `devfreq`, caché VM `swappiness=40` / `vfs_cache_pressure=35` y `read_ahead_kb`), coordinación ZRAM ↔ Juegos/Reposo y modo `Auto` combinado GPU + CPU.
 
 ## v1.4.0
-- Modo `Auto` inteligente sin `dumpsys` ni procesos externos, modo `Reposo` global por pantalla apagada (`brightness == 0`) y protección contra desconexiones abruptas (`Broken pipe`) en LuxNet.
+- Modo `Auto` inteligente sin `dumpsys`, modo `Reposo` por pantalla apagada (`brightness == 0`) y tolerancia a desconexiones abruptas en LuxNet.
 
 ## v1.3.0
-- Gobernador CPU EAS (`uclamp`) y GPU multi-SoC (`ged/hal`, `kgsl-3d0`, `devfreq`) con freno térmico escalonado e histéresis, WebUI por pestañas, instalador dual de 2 pasos, OTA (`updateJson`) e `instalar-temporal.sh`.
+- Gobernador CPU EAS (`uclamp`) y GPU multi-SoC (`ged`, `kgsl-3d0`, `devfreq`), WebUI por pestañas, instalador dual de 2 pasos, OTA (`updateJson`) e `instalar-temporal.sh`.
 
 ## v1.2.0
-- Instalador dual por teclas de volumen (`Vol+` nativo / `Vol−` temporal en caliente), soporte `--ahora` en `service.sh` y manifiesto `update.json`.
+- Instalador dual por teclas de volumen (`Vol+` nativo / `Vol−` temporal), soporte `--ahora` en `service.sh` y `update.json`.
 
 ## v1.1.0
 - WebUI nativa 100% offline y control/telemetría por protocolo **LuxNet (LXP)** con token root `0600`.
