@@ -171,7 +171,6 @@ if [ -r /dev/.zram_lux_net_stock ]; then
   [ -n "$net_cc_orig" ] && [ -w /proc/sys/net/ipv4/tcp_congestion_control ] && echo "$net_cc_orig" > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null
   [ -n "$net_ll_orig" ] && [ -w /proc/sys/net/ipv4/tcp_low_latency ] && echo "$net_ll_orig" > /proc/sys/net/ipv4/tcp_low_latency 2>/dev/null
   [ -n "$net_nsl_orig" ] && [ -w /proc/sys/net/ipv4/tcp_notsent_lowat ] && echo "$net_nsl_orig" > /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null
-  [ -n "$chg_ruta" ] && [ -n "$chg_resume_val" ] && [ -w "$chg_ruta" ] && echo "$chg_resume_val" > "$chg_ruta" 2>/dev/null
 fi
 echo "ZRAM Lux detenido."
 DETEOF

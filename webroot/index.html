@@ -450,7 +450,7 @@
         const pend = (typeof d.pend_bat_dm === 'number') ? ((d.pend_bat_dm >= 0 ? '+' : '') + (d.pend_bat_dm / 10).toFixed(1) + '°C/m') : '';
         if (d.mem_boost) {
           const dTxt = d.dram_boost ? 'DRAM activo · ' : ((d.nivel_termico > 0 || d.term_prev) ? 'DRAM libre · ' : 'DRAM auto · ');
-          mInfo.textContent = dTxt + repTxt + (d.net_boost ? ' · Red LL' : '') + (d.chg_paused ? ' · Carga pausada' : '') + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' (' + pend + ')' : '');
+          mInfo.textContent = dTxt + repTxt + (d.net_boost ? ' · Red LL' : '') + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' (' + pend + ')' : '');
         } else {
           const base = (d.estado === 'pausado_juegos') ? 'ZRAM en pausa' : 'Stock · ZRAM normal';
           mInfo.textContent = base + (d.term_prev ? ' · Predictivo' : '') + (pend ? ' · ' + pend : '');
@@ -594,7 +594,7 @@
         const nCls = nota >= 85 ? 'ok' : (nota >= 65 ? 'warn' : 'err');
         const bat = s.pico_bat_d ? ((s.pico_bat_d / 10).toFixed(1) + '°C') : '--';
         const soc = s.pico_soc_d ? ((s.pico_soc_d / 10).toFixed(1) + '°C') : '--';
-        const chg = s.chg_pausado ? ' · Carga pausada' : '';
+        const chg = '';
         return '<div class="ses-item">'
           + '<div class="ses-top"><span>Partida #' + s.id + ' · ' + fmtDur(s.dur_s) + '</span>'
           + '<span class="pill ' + nCls + '">Nota ' + nota + '/100</span></div>'

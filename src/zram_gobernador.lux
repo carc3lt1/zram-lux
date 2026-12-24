@@ -719,7 +719,7 @@ si longitud(net_nsl_orig) > 0 {
 }
 si longitud(chg_ruta) > 0 {
     si longitud(chg_pause_val) > 0 {
-        si existe_archivo(chg_ruta) { chg_ok = 1 }
+        si existe_archivo(chg_ruta) { chg_ok = 0 }
     }
 }
 
@@ -1737,33 +1737,6 @@ mientras 1 == 1 {
             }
         }
 
-        // B5.5. Pausa termica de carga en Juegos (>= 40.5 C pausa, <= 38.5 C reanuda)
-        si chg_ok == 1 {
-            sea q_chg = chg_paused
-            si soc_efectivo == "juegos" {
-                si pantalla_off == 0 {
-                    si t_bat_ult >= 405 { q_chg = 1 }
-                    si t_bat_ult > 0 {
-                        si t_bat_ult <= 385 { q_chg = 0 }
-                    }
-                } sino {
-                    q_chg = 0
-                }
-            } sino {
-                q_chg = 0
-            }
-            si q_chg != chg_paused {
-                intentar {
-                    si q_chg == 1 {
-                        ok = escribir_archivo(chg_ruta, chg_pause_val)
-                    } sino {
-                        ok = escribir_archivo(chg_ruta, chg_resume_val)
-                    }
-                } capturar e_chg {
-                }
-                chg_paused = q_chg
-            }
-        }
 
         // B5. Motor de Memoria (DRAM devfreq + VM cache + read_ahead)
         sea q_mem = 0

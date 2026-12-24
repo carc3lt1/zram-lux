@@ -2,7 +2,7 @@
 
 Plataforma universal para **KernelSU, KernelSU-Next, APatch, Magisk y root temporal puro** (`arm64-v8a`, Android 14+) escrita en [Lux](https://github.com/carc3lt1/lux-carc) y compilada a WebAssembly bajo sandbox estricto de capacidades (`pide`).
 
-Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)**, gobernador **CPU EAS (`uclamp`)**, control **GPU multi-SoC**, **motor de memoria DRAM/VM**, **térmica predictiva**, **red de baja latencia**, **pausa térmica de carga**, **Caja Negra en SQLite** y **auto-calibración por restricciones con Lux Cronos**.
+Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)**, gobernador **CPU EAS (`uclamp`)**, control **GPU multi-SoC**, **motor de memoria DRAM/VM**, **térmica predictiva**, **red de baja latencia**, **Caja Negra en SQLite** y **auto-calibración por restricciones con Lux Cronos**.
 
 ## Capturas de la WebUI
 
@@ -18,7 +18,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
    - Se ejecuta bajo demanda (botón en WebUI o CLI) y aplica el ajuste en caliente sin consumir CPU durante las partidas.
 2. **Caja Negra Histórica en SQLite (`zram_lux.db`):**
    - Base de datos SQLite embebida en modo `WAL` acotada a su propia ruta mediante `pide base_datos`.
-   - Acumula cada partida en RAM y guarda un único registro al salir: duración, picos de batería y SoC, carga promedio GPU/CPU, distribución térmica (`N0 / Predictivo / N1 / N2`), pausa de carga y **nota de estabilidad (0–100)**.
+   - Acumula cada partida en RAM y guarda un único registro al salir: duración, picos de batería y SoC, carga promedio GPU/CPU, distribución térmica (`N0 / Predictivo / N1 / N2`) y **nota de estabilidad (0–100)**.
 3. **ZRAM adaptativo coordinado (`LZ4 + ZSTD` + PSI):**
    - Calcula `disksize` (100% RAM física, tope 12 GiB) y `mem_limit` (~35% RAM, 768 MiB–4 GiB).
    - En kernels Linux 6.2+ con `CONFIG_ZRAM_MULTI_COMP` combina `lz4` en caliente + recompresión `zstd` en frío frenada por `PSI avg10`; en otros kernels degrada a `compact`.
@@ -26,10 +26,9 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 4. **Térmica predictiva ($\Delta T / \Delta t$) + Presupuesto dinámico CPU/GPU:**
    - Calcula la velocidad de calentamiento en ventanas móviles (30 s batería / 15 s SoC) y aplica recorte preventivo suave antes del muro térmico del fabricante, respaldado por **N1** y **N2** con histéresis.
    - Reparte el margen térmico en `Juegos` (`Reparto GPU`, `Reparto CPU`, `Reparto Mixto`) según `cpu_max_mhz` real.
-5. **Motor de memoria (DRAM/VM), Red de baja latencia y Pausa térmica de carga:**
+5. **Motor de memoria (DRAM/VM) y Red de baja latencia:**
    - **DRAM y VM:** telemetría `devfreq` (`dvfsrc`, `llcc`/`ddr`, `mif`), caché VM `swappiness=40` / `vfs_cache_pressure=35` y `read_ahead_kb=1024` solo en `Juegos` con respaldo stock único por arranque.
    - **Red (`/proc/sys/net`):** `tcp_low_latency=1`, `tcp_notsent_lowat=16384` y `bbr` (si el kernel lo compila) solo en `Juegos`, restaurando todo exacto al salir.
-   - **Batería:** pausa la carga (`input_suspend` / `charging_enabled`) en `Juegos` a `40.5 °C` y reanuda sola a `38.5 °C`, al salir o al apagar la pantalla.
 6. **WebUI nativa de 3 pestañas + Transparencia `pide`:**
    - Controlada en tiempo real por **LuxNet (LXP)** con token root `0600` y auditoría visible de permisos del sandbox (sin acceso a `/data/data`, almacenamiento personal ni internet saliente).
 
@@ -48,7 +47,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 | **Auto** *(por defecto)* | Cambia entre Diario, Juegos y Reposo | Adaptativa (GPU + CPU) y pantalla | Activa impulsos y registro SQLite solo en Juegos |
 | **Ahorro** | `0% / 75%` · `bg 30%` | Techo recortado ~40% | Stock · ZRAM normal |
 | **Diario** | `10% / max` · `bg 50%` | Libre con predictivo + N1/N2 | Stock · ZRAM normal |
-| **Juegos** | Calibrado por Cronos (`20–35% / max`) | Piso moderado *(dinámico)* | VM `40/35` · Red LL · Pausa carga ≥40.5 °C · ZRAM pausado · Sesión SQLite |
+| **Juegos** | Calibrado por Cronos (`20–35% / max`) | Piso moderado *(dinámico)* | VM `40/35` · Red LL · ZRAM pausado · Sesión SQLite |
 | **Reposo** *(automático)* | `0% / 55%` · `bg 20%` | Techo recortado sin pisos | Stock · ZRAM prioritario |
 
 ## Requisitos
