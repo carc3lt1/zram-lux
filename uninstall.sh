@@ -8,3 +8,11 @@ rm -f "$MODDIR/gobernador.pid" "$MODDIR/estado.txt" "$MODDIR/gobernador.err" \
       "$MODDIR/config.txt" "$MODDIR/token" "$MODDIR/luxnet.addr" "$MODDIR/cmd.req" "$MODDIR/perfil.txt"
 rm -f "$MODDIR/install_mode.txt" /data/local/tmp/zram-lux-activar.sh
 rm -f "$MODDIR/soc_config.txt" "$MODDIR/soc_perfil.txt" "$MODDIR/cpu_on.txt" "$MODDIR/gpu_on.txt" "$MODDIR/install_mode.txt" /data/local/tmp/zram-lux-activar.sh
+if [ -r /dev/.zram_lux_mem_stock ]; then
+  . /dev/.zram_lux_mem_stock
+  [ -n "$dram_dir" ] && [ -n "$dram_min_orig" ] && [ -w "$dram_dir/min_freq" ] && echo "$dram_min_orig" > "$dram_dir/min_freq" 2>/dev/null
+  [ -n "$vm_swap_orig" ] && [ -w /proc/sys/vm/swappiness ] && echo "$vm_swap_orig" > /proc/sys/vm/swappiness 2>/dev/null
+  [ -n "$vm_vfs_orig" ] && [ -w /proc/sys/vm/vfs_cache_pressure ] && echo "$vm_vfs_orig" > /proc/sys/vm/vfs_cache_pressure 2>/dev/null
+  [ -n "$ra_ruta" ] && [ -n "$ra_orig" ] && [ -w "$ra_ruta" ] && echo "$ra_orig" > "$ra_ruta" 2>/dev/null
+  rm -f /dev/.zram_lux_mem_stock
+fi

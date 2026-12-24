@@ -74,7 +74,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.4.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v1.5.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -195,6 +195,20 @@
       </div>
 
       <div class="card">
+        <div class="tog-row">
+          <div>
+            <div class="card-t" style="margin-bottom:2px">MOTOR DE MEMORIA (DRAM / VM)</span>)</div>
+            <div class="stat-s" id="memInfo">--</div>
+          </div>
+          <span id="memPill" class="pill">Stock</span>
+        </div>
+        <div class="grid" style="margin-top:10px">
+          <div><div class="stat-s">Bus DRAM</div><div class="stat-v" style="font-size:17px" id="dramMhz">-- MHz</div></div>
+          <div><div class="stat-s">VM (Swap / VFS)</div><div class="stat-v" style="font-size:17px" id="vmStat">--%</div></div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="tog-row" style="margin-bottom:8px">
           <div class="card-t" style="margin:0">Perfil CPU / GPU en caliente</div>
           <div class="pill" id="socEfPill">auto</div>
@@ -278,7 +292,7 @@
         d.estado === 'enfriando' || d.estado === 'pausado' || (d.estado || '').startsWith('pospuesto') ? 'warn' : ''
       );
 
-      document.getElementById('ver').textContent = d.version || 'v1.4.0';
+      document.getElementById('ver').textContent = d.version || 'v1.5.0';
       document.getElementById('memMb').textContent = d.mem_mb;
       document.getElementById('limitMb').textContent = d.memlimit_mb;
       document.getElementById('origMb').textContent = d.orig_mb;
@@ -338,6 +352,28 @@
       document.getElementById('gpuInfo').textContent = d.gpu_resumen || 'apagado';
       document.getElementById('gMhz').textContent = d.gpu_mhz ? (d.gpu_mhz + ' MHz') : '--';
       document.getElementById('gLoad').textContent = d.gpu_backend === 'devfreq' ? '--' : (d.gpu_load + '%');
+      const mPill = document.getElementById('memPill');
+      if (mPill) {
+        if (d.mem_boost) {
+          mPill.textContent = d.dram_boost ? 'Impulso Juegos' : 'VM Juegos (Térmico)';
+          mPill.className = 'pill warn';
+        } else {
+          mPill.textContent = 'Stock';
+          mPill.className = 'pill';
+        }
+      }
+      const mInfo = document.getElementById('memInfo');
+      if (mInfo) {
+        if (d.mem_boost) {
+          mInfo.textContent = (d.dram_boost ? 'Piso DRAM activo · ' : 'DRAM libre · ') + 'ZRAM en pausa';
+        } else {
+          mInfo.textContent = (d.estado === 'pausado_juegos') ? 'ZRAM en pausa' : 'Stock · ZRAM normal';
+        }
+      }
+      const dMhzEl = document.getElementById('dramMhz');
+      if (dMhzEl) dMhzEl.textContent = d.dram_ok ? (d.dram_mhz + ' MHz') : 'N/A';
+      const vmEl = document.getElementById('vmStat');
+      if (vmEl) vmEl.textContent = (d.vm_swap || d.vm_vfs) ? (d.vm_swap + ' / ' + d.vm_vfs) : '--';
 
       document.getElementById('btnSocAu').classList.toggle('active', d.soc_perfil === 'auto');
       document.getElementById('btnSocAh').classList.toggle('active', d.soc_perfil === 'ahorro');

@@ -2,6 +2,7 @@ pide archivos "/sys/devices"
 pide archivos "/sys/kernel"
 pide archivos "/proc/pressure"
 pide archivos "/dev/cpuctl"
+pide archivos "/proc/sys/vm"
 pide archivos "/data/adb/modules/zram_lux"
 pide luxnet
 pide tiempo
@@ -11,6 +12,8 @@ fijo RUTA_IDLE = "/sys/devices/virtual/block/zram0/idle"
 fijo RUTA_RECOMP = "/sys/devices/virtual/block/zram0/recompress"
 fijo RUTA_COMPACT = "/sys/devices/virtual/block/zram0/compact"
 fijo RUTA_PSI = "/proc/pressure/memory"
+fijo RUTA_VM_SWAP = "/proc/sys/vm/swappiness"
+fijo RUTA_VM_VFS = "/proc/sys/vm/vfs_cache_pressure"
 
 fijo RUTA_CFG = "/data/adb/modules/zram_lux/config.txt"
 fijo RUTA_SOC_CFG = "/data/adb/modules/zram_lux/soc_config.txt"
@@ -336,6 +339,19 @@ sea ruta_therm_soc = ""
 sea ruta_therm_gpu = ""
 sea ruta_therm_batt = ""
 sea ruta_brillo = ""
+sea dram_dir = ""
+sea dram_min_orig = ""
+sea dram_f50 = ""
+sea dram_div = 1000000
+sea dram_ok = 0
+sea vm_swap_orig = ""
+sea vm_vfs_orig = ""
+sea vm_ok = 0
+sea ra_ruta = ""
+sea ra_orig = ""
+sea ra_juegos = ""
+sea mem_boost_on = 0
+sea dram_boost_on = 0
 
 si existe_archivo(RUTA_SOC_CFG) {
     sea sraw = recortar(leer_archivo(RUTA_SOC_CFG))
@@ -403,6 +419,18 @@ si existe_archivo(RUTA_SOC_CFG) {
         si empieza_con(ln, "therm_gpu=") { ruta_therm_gpu = reemplazar(ln, "therm_gpu=", "") }
         si empieza_con(ln, "therm_batt=") { ruta_therm_batt = reemplazar(ln, "therm_batt=", "") }
         si empieza_con(ln, "ruta_brillo=") { ruta_brillo = reemplazar(ln, "ruta_brillo=", "") }
+        si empieza_con(ln, "dram_dir=") { dram_dir = reemplazar(ln, "dram_dir=", "") }
+        si empieza_con(ln, "dram_min_orig=") { dram_min_orig = reemplazar(ln, "dram_min_orig=", "") }
+        si empieza_con(ln, "dram_f50=") { dram_f50 = reemplazar(ln, "dram_f50=", "") }
+        si empieza_con(ln, "dram_div=") {
+            sea dd = reemplazar(ln, "dram_div=", "")
+            si longitud(dd) > 0 { dram_div = a_entero(dd) }
+        }
+        si empieza_con(ln, "vm_swap_orig=") { vm_swap_orig = reemplazar(ln, "vm_swap_orig=", "") }
+        si empieza_con(ln, "vm_vfs_orig=") { vm_vfs_orig = reemplazar(ln, "vm_vfs_orig=", "") }
+        si empieza_con(ln, "ra_ruta=") { ra_ruta = reemplazar(ln, "ra_ruta=", "") }
+        si empieza_con(ln, "ra_orig=") { ra_orig = reemplazar(ln, "ra_orig=", "") }
+        si empieza_con(ln, "ra_juegos=") { ra_juegos = reemplazar(ln, "ra_juegos=", "") }
         sk = sk + 1
     }
 }
@@ -410,6 +438,15 @@ si existe_archivo(RUTA_SOC_CFG) {
 sea brillo_ok = 0
 si longitud(ruta_brillo) > 0 {
     si existe_archivo(ruta_brillo) { brillo_ok = 1 }
+}
+si dram_div <= 0 { dram_div = 1000000 }
+si longitud(dram_dir) > 0 {
+    si longitud(dram_f50) > 0 {
+        si existe_archivo(dram_dir + "/min_freq") { dram_ok = 1 }
+    }
+}
+si longitud(vm_swap_orig) > 0 {
+    si existe_archivo(RUTA_VM_SWAP) { vm_ok = 1 }
 }
 
 // 3. Perfiles y toggles persistentes
@@ -652,6 +689,51 @@ mientras 1 == 1 {
                         si gpu_on == 1 {
                             gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
                         }
+                        sea q_mem = 0
+                        si soc_efectivo == "juegos" {
+                            si cpu_on == 1 { q_mem = 1 }
+                            si gpu_on == 1 { q_mem = 1 }
+                        }
+                        sea q_dram = 0
+                        si q_mem == 1 {
+                            si nivel_termico == 0 { q_dram = 1 }
+                        }
+                        si q_mem != mem_boost_on {
+                            intentar {
+                                si q_mem == 1 {
+                                    si vm_ok == 1 {
+                                        ok = escribir_archivo(RUTA_VM_SWAP, "40")
+                                        ok = escribir_archivo(RUTA_VM_VFS, "35")
+                                    }
+                                    si longitud(ra_ruta) > 0 {
+                                        si longitud(ra_juegos) > 0 { ok = escribir_archivo(ra_ruta, ra_juegos) }
+                                    }
+                                } sino {
+                                    si vm_ok == 1 {
+                                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_orig)
+                                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_orig)
+                                    }
+                                    si longitud(ra_ruta) > 0 {
+                                        si longitud(ra_orig) > 0 { ok = escribir_archivo(ra_ruta, ra_orig) }
+                                    }
+                                }
+                            } capturar e_mem {
+                            }
+                            mem_boost_on = q_mem
+                        }
+                        si q_dram != dram_boost_on {
+                            si dram_ok == 1 {
+                                intentar {
+                                    si q_dram == 1 {
+                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
+                                    } sino {
+                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                                    }
+                                } capturar e_dram {
+                                }
+                            }
+                            dram_boost_on = q_dram
+                        }
                     }
 
                     si cmd == "compactar" {
@@ -720,7 +802,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v1.4.0\""
+                    j = j + ",\"version\":\"v1.5.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -758,6 +840,20 @@ mientras 1 == 1 {
                     j = j + ",\"temp_soc_d\":" + a_texto(t_soc_c)
                     j = j + ",\"temp_gpu_d\":" + a_texto(t_gpu_c)
                     j = j + ",\"temp_batt_d\":" + a_texto(t_bat_c)
+                    sea d_mhz = 0
+                    si dram_ok == 1 { d_mhz = leer_entero_simple(dram_dir + "/cur_freq") / dram_div }
+                    sea v_sw = 0
+                    sea v_vf = 0
+                    si vm_ok == 1 {
+                        v_sw = leer_entero_simple(RUTA_VM_SWAP)
+                        v_vf = leer_entero_simple(RUTA_VM_VFS)
+                    }
+                    j = j + ",\"dram_ok\":" + a_texto(dram_ok)
+                    j = j + ",\"dram_mhz\":" + a_texto(d_mhz)
+                    j = j + ",\"dram_boost\":" + a_texto(dram_boost_on)
+                    j = j + ",\"mem_boost\":" + a_texto(mem_boost_on)
+                    j = j + ",\"vm_swap\":" + a_texto(v_sw)
+                    j = j + ",\"vm_vfs\":" + a_texto(v_vf)
                     j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
                     j = j + ",\"luxnet_id\":\"" + mi_id + "\""
                     j = j + ",\"nota\":\"" + nota + "\"}"
@@ -850,6 +946,19 @@ mientras 1 == 1 {
                 sea carga_juego = 0
                 sea baja_carga = 0
                 sea gl_actual = 0
+                sea cpu_pico = 0
+                si longitud(ruta_cpu_p0) > 0 {
+                    sea cm0 = leer_entero_simple(ruta_cpu_p0) / 1000
+                    si cm0 > cpu_pico { cpu_pico = cm0 }
+                }
+                si longitud(ruta_cpu_p1) > 0 {
+                    sea cm1 = leer_entero_simple(ruta_cpu_p1) / 1000
+                    si cm1 > cpu_pico { cpu_pico = cm1 }
+                }
+                si longitud(ruta_cpu_p2) > 0 {
+                    sea cm2 = leer_entero_simple(ruta_cpu_p2) / 1000
+                    si cm2 > cpu_pico { cpu_pico = cm2 }
+                }
 
                 si gpu_backend == "ged" {
                     gl_actual = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
@@ -861,9 +970,16 @@ mientras 1 == 1 {
                     si g_khz >= 750000 {
                         si gl_actual >= 40 { carga_juego = 1 }
                     }
-                    si gl_actual < 40 { baja_carga = 1 }
-                    si gl_actual >= 55 {
-                        si g_khz >= 500000 { baja_carga = 2 }
+                    si gl_actual >= 70 {
+                        si cpu_pico >= 1650 { carga_juego = 1 }
+                        si cpu_pico == 0 {
+                            si gl_actual >= 80 { carga_juego = 1 }
+                        }
+                    }
+                    si carga_juego == 1 {
+                        baja_carga = 2
+                    } sino {
+                        si gl_actual < 40 { baja_carga = 1 }
                     }
                 }
 
@@ -882,13 +998,16 @@ mientras 1 == 1 {
                             si gl_actual >= 40 { carga_juego = 1 }
                         }
                     }
-                    si gl_actual < 40 { baja_carga = 1 }
-                    si gl_actual >= 55 {
-                        si gpu_f35 > 0 {
-                            si gf >= gpu_f35 { baja_carga = 2 }
-                        } sino {
-                            baja_carga = 2
+                    si gl_actual >= 70 {
+                        si cpu_pico >= 1650 { carga_juego = 1 }
+                        si cpu_pico == 0 {
+                            si gl_actual >= 80 { carga_juego = 1 }
                         }
+                    }
+                    si carga_juego == 1 {
+                        baja_carga = 2
+                    } sino {
+                        si gl_actual < 40 { baja_carga = 1 }
                     }
                 }
 
@@ -896,11 +1015,16 @@ mientras 1 == 1 {
                     sea gf = leer_entero_simple(gpu_dir + "/cur_freq")
                     si gpu_f60 > 0 {
                         si gf >= gpu_f60 { carga_juego = 1 }
-                        si gf >= gpu_f60 { baja_carga = 2 }
                     }
                     si gpu_f35 > 0 {
-                        si gf <= gpu_f35 { baja_carga = 1 }
+                        si gf >= gpu_f35 {
+                            si cpu_pico >= 1650 { carga_juego = 1 }
+                        }
+                        si gf <= gpu_f35 {
+                            si carga_juego == 0 { baja_carga = 1 }
+                        }
                     }
+                    si carga_juego == 1 { baja_carga = 2 }
                 }
 
                 si auto_modo == "diario" {
@@ -910,7 +1034,7 @@ mientras 1 == 1 {
                         si ticks_juego_on > 0 { ticks_juego_on = ticks_juego_on - 1 }
                     }
 
-                    si ticks_juego_on >= 4 {
+                    si ticks_juego_on >= 3 {
                         auto_modo = "juegos"
                         ticks_juego_on = 0
                         ticks_carga_sost = 0
@@ -948,14 +1072,80 @@ mientras 1 == 1 {
             si gpu_on == 1 {
                 gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
             }
-            si pantalla_off == 1 { reposo_aplicado = 1 }
+            si pantalla_off == 1 {
+                si reposo_aplicado == 0 {
+                    si pausado == 0 {
+                        si fase == 0 {
+                            si proximo_tick_ms > t_ahora + 15000 {
+                                proximo_tick_ms = t_ahora + 15000
+                            }
+                        }
+                    }
+                }
+                reposo_aplicado = 1
+            }
+        }
+
+        // B5. Motor de Memoria (DRAM devfreq + VM cache + read_ahead)
+        sea q_mem = 0
+        si soc_efectivo == "juegos" {
+            si cpu_on == 1 { q_mem = 1 }
+            si gpu_on == 1 { q_mem = 1 }
+        }
+        sea q_dram = 0
+        si q_mem == 1 {
+            si nivel_termico == 0 { q_dram = 1 }
+        }
+        si q_mem != mem_boost_on {
+            intentar {
+                si q_mem == 1 {
+                    si vm_ok == 1 {
+                        ok = escribir_archivo(RUTA_VM_SWAP, "40")
+                        ok = escribir_archivo(RUTA_VM_VFS, "35")
+                    }
+                    si longitud(ra_ruta) > 0 {
+                        si longitud(ra_juegos) > 0 { ok = escribir_archivo(ra_ruta, ra_juegos) }
+                    }
+                } sino {
+                    si vm_ok == 1 {
+                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_orig)
+                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_orig)
+                    }
+                    si longitud(ra_ruta) > 0 {
+                        si longitud(ra_orig) > 0 { ok = escribir_archivo(ra_ruta, ra_orig) }
+                    }
+                }
+            } capturar e_mem {
+            }
+            mem_boost_on = q_mem
+        }
+        si q_dram != dram_boost_on {
+            si dram_ok == 1 {
+                intentar {
+                    si q_dram == 1 {
+                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
+                    } sino {
+                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                    }
+                } capturar e_dram {
+                }
+            }
+            dram_boost_on = q_dram
         }
     }
 
     // C. Maquina de estados del gobernador ZRAM
     si t_ahora >= proximo_tick_ms {
-        si pausado == 1 {
-            estado_actual = "pausado"
+        sea pausa_zram = pausado
+        si pausa_zram == 0 {
+            si soc_efectivo == "juegos" { pausa_zram = 2 }
+        }
+        si pausa_zram > 0 {
+            si pausa_zram == 2 {
+                estado_actual = "pausado_juegos"
+            } sino {
+                estado_actual = "pausado"
+            }
             proximo_tick_ms = t_ahora + SONDEO_MS
         } sino {
             si fase == 0 {

@@ -312,6 +312,112 @@ detectar_soc() {
     fi
   done
 
+  # Motor de memoria v1.5.0: DRAM devfreq universal + VM cache + read_ahead_kb (/data)
+  local MEM_STOCK="/dev/.zram_lux_mem_stock"
+  local dram_dir="" dram_min_orig="" dram_f50="" dram_div=1000000
+  local vm_swap_orig="" vm_vfs_orig=""
+  local ra_ruta="" ra_orig="" ra_juegos=""
+
+  for dfd in /sys/class/devfreq/*; do
+    [ -d "$dfd" ] || continue
+    bn=$(basename "$dfd")
+    case "$bn" in
+      *gpu*|*kgsl*|*mali*|*adreno*) continue ;;
+      *dvfsrc*|*ddr*|*dram*|*mif*|*llcc*) ;;
+      *) continue ;;
+    esac
+    real_d=$(readlink -f "$dfd" 2>/dev/null)
+    case "$real_d" in /sys/devices/*) ;; *) continue ;; esac
+    if [ -w "$real_d/min_freq" ] && [ -r "$real_d/cur_freq" ] && [ -r "$real_d/available_frequencies" ]; then
+      dram_dir="$real_d"
+      break
+    fi
+  done
+
+  if [ -n "$dram_dir" ]; then
+    local max_len=0
+    for f in $(cat "$dram_dir/available_frequencies" 2>/dev/null); do
+      case "$f" in ''|*[!0-9]*) continue ;; esac
+      [ "${#f}" -gt "$max_len" ] && max_len="${#f}"
+    done
+    if [ "$max_len" -ge 8 ]; then
+      dram_div=1000000
+    elif [ "$max_len" -ge 5 ]; then
+      dram_div=1000
+    else
+      dram_div=1
+    fi
+
+    # Aritmetica segura para enteros de 32 bits en Android mksh
+    local dmax_s=0
+    for f in $(cat "$dram_dir/available_frequencies" 2>/dev/null); do
+      case "$f" in ''|*[!0-9]*) continue ;; esac
+      if [ "$dram_div" -eq 1000000 ]; then
+        [ "${#f}" -gt 6 ] && fs="${f%??????}" || fs=0
+      elif [ "$dram_div" -eq 1000 ]; then
+        [ "${#f}" -gt 3 ] && fs="${f%???}" || fs=0
+      else
+        fs="$f"
+      fi
+      [ "$fs" -gt "$dmax_s" ] && dmax_s="$fs"
+    done
+
+    if [ "$dmax_s" -gt 0 ]; then
+      local target_s=$(( (dmax_s * 45) / 100 ))
+      local best_s=0
+      for f in $(cat "$dram_dir/available_frequencies" 2>/dev/null); do
+        case "$f" in ''|*[!0-9]*) continue ;; esac
+        if [ "$dram_div" -eq 1000000 ]; then
+          [ "${#f}" -gt 6 ] && fs="${f%??????}" || fs=0
+        elif [ "$dram_div" -eq 1000 ]; then
+          [ "${#f}" -gt 3 ] && fs="${f%???}" || fs=0
+        else
+          fs="$f"
+        fi
+        if [ "$fs" -ge "$target_s" ] && [ "$fs" -lt "$dmax_s" ]; then
+          if [ "$best_s" -eq 0 ] || [ "$fs" -lt "$best_s" ]; then
+            best_s="$fs"
+            dram_f50="$f"
+          fi
+        fi
+      done
+    fi
+  fi
+
+  # Detectar read_ahead_kb real del volumen /data
+  set -- $(df /data 2>/dev/null | tail -n 1)
+  if [ -n "$1" ]; then
+    local data_real=$(readlink -f "$1" 2>/dev/null || echo "$1")
+    local data_bn=$(basename "$data_real")
+    if [ -w "/sys/block/$data_bn/queue/read_ahead_kb" ]; then
+      local real_ra=$(readlink -f "/sys/block/$data_bn/queue/read_ahead_kb" 2>/dev/null)
+      case "$real_ra" in /sys/devices/*) ra_ruta="$real_ra" ;; esac
+    fi
+  fi
+
+  # Respaldo stock unico por arranque (no pisa valores originales al recargar en caliente)
+  if [ -r "$MEM_STOCK" ]; then
+    . "$MEM_STOCK"
+  else
+    [ -n "$dram_dir" ] && dram_min_orig=$(cat "$dram_dir/min_freq" 2>/dev/null)
+    [ -w /proc/sys/vm/swappiness ] && vm_swap_orig=$(cat /proc/sys/vm/swappiness 2>/dev/null)
+    [ -w /proc/sys/vm/vfs_cache_pressure ] && vm_vfs_orig=$(cat /proc/sys/vm/vfs_cache_pressure 2>/dev/null)
+    [ -n "$ra_ruta" ] && ra_orig=$(cat "$ra_ruta" 2>/dev/null)
+    cat << MEMEOF > "$MEM_STOCK"
+dram_dir=$dram_dir
+dram_min_orig=$dram_min_orig
+vm_swap_orig=$vm_swap_orig
+vm_vfs_orig=$vm_vfs_orig
+ra_ruta=$ra_ruta
+ra_orig=$ra_orig
+MEMEOF
+  fi
+
+  case "$ra_orig" in
+    ''|*[!0-9]*) ra_juegos="" ;;
+    *) [ "$ra_orig" -gt 0 ] && [ "$ra_orig" -lt 1024 ] && ra_juegos=1024 ;;
+  esac
+
   cat << SOCEOF > "$SOC_CFG"
 cpu_uclamp=$cpu_uclamp
 top_min_orig=$top_min_orig
@@ -334,6 +440,15 @@ therm_soc=$therm_soc
 therm_gpu=$therm_gpu
 therm_batt=$therm_batt
 ruta_brillo=$ruta_brillo
+dram_dir=$dram_dir
+dram_min_orig=$dram_min_orig
+dram_f50=$dram_f50
+dram_div=$dram_div
+vm_swap_orig=$vm_swap_orig
+vm_vfs_orig=$vm_vfs_orig
+ra_ruta=$ra_ruta
+ra_orig=$ra_orig
+ra_juegos=$ra_juegos
 SOCEOF
 }
 

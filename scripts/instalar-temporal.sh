@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v1.4.0-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v1.4.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v1.5.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v1.5.0-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v1.4.0-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v1.5.0-arm64.zip'"
   exit 1
 fi
 
@@ -91,7 +91,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v1.4.0-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v1.5.0-arm64.zip'"
   exit 1
 fi
 
@@ -158,6 +158,13 @@ if [ -f "$DEST/gobernador.pid" ]; then
   PID=$(cat "$DEST/gobernador.pid" 2>/dev/null)
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
   rm -f "$DEST/gobernador.pid"
+fi
+if [ -r /dev/.zram_lux_mem_stock ]; then
+  . /dev/.zram_lux_mem_stock
+  [ -n "$dram_dir" ] && [ -n "$dram_min_orig" ] && [ -w "$dram_dir/min_freq" ] && echo "$dram_min_orig" > "$dram_dir/min_freq" 2>/dev/null
+  [ -n "$vm_swap_orig" ] && [ -w /proc/sys/vm/swappiness ] && echo "$vm_swap_orig" > /proc/sys/vm/swappiness 2>/dev/null
+  [ -n "$vm_vfs_orig" ] && [ -w /proc/sys/vm/vfs_cache_pressure ] && echo "$vm_vfs_orig" > /proc/sys/vm/vfs_cache_pressure 2>/dev/null
+  [ -n "$ra_ruta" ] && [ -n "$ra_orig" ] && [ -w "$ra_ruta" ] && echo "$ra_orig" > "$ra_ruta" 2>/dev/null
 fi
 echo "ZRAM Lux detenido."
 DETEOF
