@@ -524,247 +524,253 @@ mientras 1 == 1 {
     }
 
     si conn > 0 {
-        sea pet = luxnet_recibir(conn, 2000)
-        si longitud(pet) > 0 {
-            sea id_flujo = a_entero(pet["id_flujo"])
-            sea cuerpo = recortar(pet["cuerpo"])
-            sea partes_cmd = dividir(cuerpo, "|")
-            sea tok_rec = ""
-            sea cmd = ""
-            sea arg = ""
-            si longitud(partes_cmd) >= 1 { tok_rec = recortar(partes_cmd[0]) }
-            si longitud(partes_cmd) >= 2 { cmd = recortar(partes_cmd[1]) }
-            si longitud(partes_cmd) >= 3 { arg = recortar(partes_cmd[2]) }
+        intentar {
+            sea pet = luxnet_recibir(conn, 2000)
+            si longitud(pet) > 0 {
+                sea id_flujo = a_entero(pet["id_flujo"])
+                sea cuerpo = recortar(pet["cuerpo"])
+                sea partes_cmd = dividir(cuerpo, "|")
+                sea tok_rec = ""
+                sea cmd = ""
+                sea arg = ""
+                si longitud(partes_cmd) >= 1 { tok_rec = recortar(partes_cmd[0]) }
+                si longitud(partes_cmd) >= 2 { cmd = recortar(partes_cmd[1]) }
+                si longitud(partes_cmd) >= 3 { arg = recortar(partes_cmd[2]) }
 
-            sea autorizado = 0
-            si longitud(token_auth) > 0 {
-                si tok_rec == token_auth { autorizado = 1 }
-            }
-
-            si autorizado == 0 {
-                ok = luxnet_responder(conn, id_flujo, 43, "application/json", a_bytes("{\"ok\":false,\"error\":\"no_autorizado\"}"))
-            } sino {
-                sea nota = ""
-
-                si cmd == "perfil" {
-                    si arg == "suave" {
-                        perfil = "suave"
-                        umbral_recomp = 2048
-                        enfriamiento_ms = 300000
-                        cooldown_ms = 360000
-                        psi_max = 3.0
-                        ok = escribir_archivo(RUTA_PERFIL, "suave\n")
-                        nota = "perfil_suave"
-                    }
-                    si arg == "equilibrado" {
-                        perfil = "equilibrado"
-                        umbral_recomp = 1024
-                        enfriamiento_ms = 180000
-                        cooldown_ms = 300000
-                        psi_max = 5.0
-                        ok = escribir_archivo(RUTA_PERFIL, "equilibrado\n")
-                        nota = "perfil_equilibrado"
-                    }
-                    si arg == "agresivo" {
-                        perfil = "agresivo"
-                        umbral_recomp = 512
-                        enfriamiento_ms = 90000
-                        cooldown_ms = 180000
-                        psi_max = 8.0
-                        ok = escribir_archivo(RUTA_PERFIL, "agresivo\n")
-                        nota = "perfil_agresivo"
-                    }
+                sea autorizado = 0
+                si longitud(token_auth) > 0 {
+                    si tok_rec == token_auth { autorizado = 1 }
                 }
 
-                si cmd == "cpu" {
-                    si arg == "on" {
-                        si cpu_uclamp_ok == 1 {
-                            cpu_on = 1
-                            ok = escribir_archivo(RUTA_CPU_ON, "1\n")
+                si autorizado == 0 {
+                    ok = luxnet_responder(conn, id_flujo, 43, "application/json", a_bytes("{\"ok\":false,\"error\":\"no_autorizado\"}"))
+                } sino {
+                    sea nota = ""
+
+                    si cmd == "perfil" {
+                        si arg == "suave" {
+                            perfil = "suave"
+                            umbral_recomp = 2048
+                            enfriamiento_ms = 300000
+                            cooldown_ms = 360000
+                            psi_max = 3.0
+                            ok = escribir_archivo(RUTA_PERFIL, "suave\n")
+                            nota = "perfil_suave"
+                        }
+                        si arg == "equilibrado" {
+                            perfil = "equilibrado"
+                            umbral_recomp = 1024
+                            enfriamiento_ms = 180000
+                            cooldown_ms = 300000
+                            psi_max = 5.0
+                            ok = escribir_archivo(RUTA_PERFIL, "equilibrado\n")
+                            nota = "perfil_equilibrado"
+                        }
+                        si arg == "agresivo" {
+                            perfil = "agresivo"
+                            umbral_recomp = 512
+                            enfriamiento_ms = 90000
+                            cooldown_ms = 180000
+                            psi_max = 8.0
+                            ok = escribir_archivo(RUTA_PERFIL, "agresivo\n")
+                            nota = "perfil_agresivo"
+                        }
+                    }
+
+                    si cmd == "cpu" {
+                        si arg == "on" {
+                            si cpu_uclamp_ok == 1 {
+                                cpu_on = 1
+                                ok = escribir_archivo(RUTA_CPU_ON, "1\n")
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+                                nota = "cpu_activado"
+                            } sino {
+                                nota = "cpu_no_soportado"
+                            }
+                        }
+                        si arg == "off" {
+                            cpu_on = 0
+                            ok = escribir_archivo(RUTA_CPU_ON, "0\n")
+                            sea rr = restaurar_cpu_stock(cpu_uclamp_ok, top_min_orig, top_max_orig, top_lat_orig, bg_max_orig)
+                            cpu_resumen = "apagado"
+                            nota = "cpu_restaurado"
+                        }
+                    }
+
+                    si cmd == "gpu" {
+                        si arg == "on" {
+                            si gpu_backend != "none" {
+                                gpu_on = 1
+                                ok = escribir_archivo(RUTA_GPU_ON, "1\n")
+                                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
+                                nota = "gpu_activado"
+                            } sino {
+                                nota = "gpu_no_soportado"
+                            }
+                        }
+                        si arg == "off" {
+                            gpu_on = 0
+                            ok = escribir_archivo(RUTA_GPU_ON, "0\n")
+                            sea rr = restaurar_gpu_stock(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_fmax)
+                            gpu_resumen = "apagado"
+                            nota = "gpu_restaurado"
+                        }
+                    }
+
+                    si cmd == "soc" {
+                        si arg == "auto" {
+                            soc_perfil = "auto"
+                            auto_modo = "diario"
+                            ticks_juego_on = 0
+                            ticks_carga_sost = 0
+                            ticks_juego_off = 0
+                            si pantalla_off == 0 { soc_efectivo = "diario" }
+                            ok = escribir_archivo(RUTA_SOC_PERFIL, "auto\n")
+                            nota = "soc_auto"
+                        }
+                        si arg == "ahorro" {
+                            soc_perfil = "ahorro"
+                            si pantalla_off == 0 { soc_efectivo = "ahorro" }
+                            ok = escribir_archivo(RUTA_SOC_PERFIL, "ahorro\n")
+                            nota = "soc_ahorro"
+                        }
+                        si arg == "diario" {
+                            soc_perfil = "diario"
+                            si pantalla_off == 0 { soc_efectivo = "diario" }
+                            ok = escribir_archivo(RUTA_SOC_PERFIL, "diario\n")
+                            nota = "soc_diario"
+                        }
+                        si arg == "juegos" {
+                            soc_perfil = "juegos"
+                            si pantalla_off == 0 { soc_efectivo = "juegos" }
+                            ok = escribir_archivo(RUTA_SOC_PERFIL, "juegos\n")
+                            nota = "soc_juegos"
+                        }
+                        si cpu_on == 1 {
                             cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
-                            nota = "cpu_activado"
-                        } sino {
-                            nota = "cpu_no_soportado"
                         }
-                    }
-                    si arg == "off" {
-                        cpu_on = 0
-                        ok = escribir_archivo(RUTA_CPU_ON, "0\n")
-                        sea rr = restaurar_cpu_stock(cpu_uclamp_ok, top_min_orig, top_max_orig, top_lat_orig, bg_max_orig)
-                        cpu_resumen = "apagado"
-                        nota = "cpu_restaurado"
-                    }
-                }
-
-                si cmd == "gpu" {
-                    si arg == "on" {
-                        si gpu_backend != "none" {
-                            gpu_on = 1
-                            ok = escribir_archivo(RUTA_GPU_ON, "1\n")
+                        si gpu_on == 1 {
                             gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
-                            nota = "gpu_activado"
-                        } sino {
-                            nota = "gpu_no_soportado"
                         }
                     }
-                    si arg == "off" {
-                        gpu_on = 0
-                        ok = escribir_archivo(RUTA_GPU_ON, "0\n")
-                        sea rr = restaurar_gpu_stock(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_fmax)
-                        gpu_resumen = "apagado"
-                        nota = "gpu_restaurado"
+
+                    si cmd == "compactar" {
+                        sea m1_mb = leer_col_mm(RUTA_MM, 2) / 1048576
+                        ok = escribir_archivo(RUTA_COMPACT, "1")
+                        sea m2_mb = leer_col_mm(RUTA_MM, 2) / 1048576
+                        sea ah_m = m1_mb - m2_mb
+                        ultimo_ahorro_mb = ah_m
+                        si ah_m > 0 { ahorro_total_mb = ahorro_total_mb + ah_m }
+                        nota = "compactado_" + a_texto(ah_m) + "mb"
                     }
-                }
 
-                si cmd == "soc" {
-                    si arg == "auto" {
-                        soc_perfil = "auto"
-                        auto_modo = "diario"
-                        ticks_juego_on = 0
-                        ticks_carga_sost = 0
-                        ticks_juego_off = 0
-                        si pantalla_off == 0 { soc_efectivo = "diario" }
-                        ok = escribir_archivo(RUTA_SOC_PERFIL, "auto\n")
-                        nota = "soc_auto"
+                    si cmd == "pausar" {
+                        pausado = 1
+                        fase = 0
+                        estado_actual = "pausado"
+                        proximo_tick_ms = ahora_ms() + SONDEO_MS
+                        ok = escribir_archivo(RUTA_ESTADO, "estado=pausado modo=" + modo_txt + " perfil=" + perfil + " ciclos=" + a_texto(ciclos) + " ts_ms=" + a_texto(ahora_ms()) + "\n")
+                        nota = "pausado"
                     }
-                    si arg == "ahorro" {
-                        soc_perfil = "ahorro"
-                        si pantalla_off == 0 { soc_efectivo = "ahorro" }
-                        ok = escribir_archivo(RUTA_SOC_PERFIL, "ahorro\n")
-                        nota = "soc_ahorro"
+
+                    si cmd == "reanudar" {
+                        pausado = 0
+                        fase = 0
+                        estado_actual = "reanudado"
+                        proximo_tick_ms = ahora_ms() + 2000
+                        ok = escribir_archivo(RUTA_ESTADO, "estado=reanudado modo=" + modo_txt + " perfil=" + perfil + " ciclos=" + a_texto(ciclos) + " ts_ms=" + a_texto(ahora_ms()) + "\n")
+                        nota = "reanudado"
                     }
-                    si arg == "diario" {
-                        soc_perfil = "diario"
-                        si pantalla_off == 0 { soc_efectivo = "diario" }
-                        ok = escribir_archivo(RUTA_SOC_PERFIL, "diario\n")
-                        nota = "soc_diario"
+
+                    // Telemetria ZRAM + CPU + GPU en vivo
+                    sea v_orig_mb = leer_col_mm(RUTA_MM, 0) / 1048576
+                    sea v_compr_mb = leer_col_mm(RUTA_MM, 1) / 1048576
+                    sea v_mem_mb = leer_col_mm(RUTA_MM, 2) / 1048576
+                    sea v_limit_mb = leer_col_mm(RUTA_MM, 3) / 1048576
+                    sea v_huge = leer_col_mm(RUTA_MM, 7)
+                    sea v_psi = leer_psi_txt(RUTA_PSI, usar_psi)
+                    sea resta_s = (proximo_tick_ms - ahora_ms()) / 1000
+                    si resta_s < 0 { resta_s = 0 }
+
+                    sea t_soc_c = leer_temp_mc(ruta_therm_soc) / 100
+                    sea t_gpu_c = leer_temp_mc(ruta_therm_gpu) / 100
+                    sea t_bat_c = leer_temp_mc(ruta_therm_batt) / 100
+                    sea c_p0 = leer_entero_simple(ruta_cpu_p0) / 1000
+                    sea c_p1 = leer_entero_simple(ruta_cpu_p1) / 1000
+                    sea c_p2 = leer_entero_simple(ruta_cpu_p2) / 1000
+
+                    sea g_mhz = 0
+                    sea g_load = 0
+                    si gpu_backend == "ged" {
+                        sea g_khz = leer_col_mm(gpu_dir + "/current_freqency", 1)
+                        si g_khz <= 0 { g_khz = leer_col_mm(gpu_dir + "/current_freqency", 0) }
+                        g_mhz = g_khz / 1000
+                        g_load = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
                     }
-                    si arg == "juegos" {
-                        soc_perfil = "juegos"
-                        si pantalla_off == 0 { soc_efectivo = "juegos" }
-                        ok = escribir_archivo(RUTA_SOC_PERFIL, "juegos\n")
-                        nota = "soc_juegos"
+                    si gpu_backend == "kgsl" {
+                        g_mhz = leer_entero_simple(gpu_dir + "/devfreq/cur_freq") / 1000000
+                        g_load = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage")
                     }
-                    si cpu_on == 1 {
-                        cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+                    si gpu_backend == "devfreq" {
+                        g_mhz = leer_entero_simple(gpu_dir + "/cur_freq") / 1000000
+                        g_load = 0
                     }
-                    si gpu_on == 1 {
-                        gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
-                    }
+
+                    sea pant_on = 1
+                    si pantalla_off == 1 { pant_on = 0 }
+
+                    sea j = "{\"ok\":true"
+                    j = j + ",\"version\":\"v1.4.0\""
+                    j = j + ",\"estado\":\"" + estado_actual + "\""
+                    j = j + ",\"modo\":\"" + modo_txt + "\""
+                    j = j + ",\"perfil\":\"" + perfil + "\""
+                    j = j + ",\"pausado\":" + a_texto(pausado)
+                    j = j + ",\"ram_mb\":" + a_texto(ram_mb)
+                    j = j + ",\"disksize_mb\":" + a_texto(disksize_mb)
+                    j = j + ",\"memlimit_mb\":" + a_texto(v_limit_mb)
+                    j = j + ",\"umbral_mb\":" + a_texto(umbral_mb)
+                    j = j + ",\"umbral_recomp\":" + a_texto(umbral_recomp)
+                    j = j + ",\"orig_mb\":" + a_texto(v_orig_mb)
+                    j = j + ",\"compr_mb\":" + a_texto(v_compr_mb)
+                    j = j + ",\"mem_mb\":" + a_texto(v_mem_mb)
+                    j = j + ",\"huge\":" + a_texto(v_huge)
+                    j = j + ",\"psi_avg10\":\"" + v_psi + "\""
+                    j = j + ",\"ciclos\":" + a_texto(ciclos)
+                    j = j + ",\"ultimo_ahorro_mb\":" + a_texto(ultimo_ahorro_mb)
+                    j = j + ",\"ahorro_total_mb\":" + a_texto(ahorro_total_mb)
+                    j = j + ",\"prox_evento_s\":" + a_texto(resta_s)
+                    j = j + ",\"cpu_ok\":" + a_texto(cpu_uclamp_ok)
+                    j = j + ",\"cpu_on\":" + a_texto(cpu_on)
+                    j = j + ",\"cpu_resumen\":\"" + cpu_resumen + "\""
+                    j = j + ",\"cpu_p0_mhz\":" + a_texto(c_p0)
+                    j = j + ",\"cpu_p1_mhz\":" + a_texto(c_p1)
+                    j = j + ",\"cpu_p2_mhz\":" + a_texto(c_p2)
+                    j = j + ",\"gpu_backend\":\"" + gpu_backend + "\""
+                    j = j + ",\"gpu_on\":" + a_texto(gpu_on)
+                    j = j + ",\"gpu_resumen\":\"" + gpu_resumen + "\""
+                    j = j + ",\"gpu_mhz\":" + a_texto(g_mhz)
+                    j = j + ",\"gpu_load\":" + a_texto(g_load)
+                    j = j + ",\"soc_perfil\":\"" + soc_perfil + "\""
+                    j = j + ",\"soc_efectivo\":\"" + soc_efectivo + "\""
+                    j = j + ",\"brillo_ok\":" + a_texto(brillo_ok)
+                    j = j + ",\"pantalla_on\":" + a_texto(pant_on)
+                    j = j + ",\"nivel_termico\":" + a_texto(nivel_termico)
+                    j = j + ",\"temp_soc_d\":" + a_texto(t_soc_c)
+                    j = j + ",\"temp_gpu_d\":" + a_texto(t_gpu_c)
+                    j = j + ",\"temp_batt_d\":" + a_texto(t_bat_c)
+                    j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
+                    j = j + ",\"luxnet_id\":\"" + mi_id + "\""
+                    j = j + ",\"nota\":\"" + nota + "\"}"
+
+                    ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(j))
                 }
-
-                si cmd == "compactar" {
-                    sea m1_mb = leer_col_mm(RUTA_MM, 2) / 1048576
-                    ok = escribir_archivo(RUTA_COMPACT, "1")
-                    sea m2_mb = leer_col_mm(RUTA_MM, 2) / 1048576
-                    sea ah_m = m1_mb - m2_mb
-                    ultimo_ahorro_mb = ah_m
-                    si ah_m > 0 { ahorro_total_mb = ahorro_total_mb + ah_m }
-                    nota = "compactado_" + a_texto(ah_m) + "mb"
-                }
-
-                si cmd == "pausar" {
-                    pausado = 1
-                    fase = 0
-                    estado_actual = "pausado"
-                    proximo_tick_ms = ahora_ms() + SONDEO_MS
-                    ok = escribir_archivo(RUTA_ESTADO, "estado=pausado modo=" + modo_txt + " perfil=" + perfil + " ciclos=" + a_texto(ciclos) + " ts_ms=" + a_texto(ahora_ms()) + "\n")
-                    nota = "pausado"
-                }
-
-                si cmd == "reanudar" {
-                    pausado = 0
-                    fase = 0
-                    estado_actual = "reanudado"
-                    proximo_tick_ms = ahora_ms() + 2000
-                    ok = escribir_archivo(RUTA_ESTADO, "estado=reanudado modo=" + modo_txt + " perfil=" + perfil + " ciclos=" + a_texto(ciclos) + " ts_ms=" + a_texto(ahora_ms()) + "\n")
-                    nota = "reanudado"
-                }
-
-                // Telemetria ZRAM + CPU + GPU en vivo
-                sea v_orig_mb = leer_col_mm(RUTA_MM, 0) / 1048576
-                sea v_compr_mb = leer_col_mm(RUTA_MM, 1) / 1048576
-                sea v_mem_mb = leer_col_mm(RUTA_MM, 2) / 1048576
-                sea v_limit_mb = leer_col_mm(RUTA_MM, 3) / 1048576
-                sea v_huge = leer_col_mm(RUTA_MM, 7)
-                sea v_psi = leer_psi_txt(RUTA_PSI, usar_psi)
-                sea resta_s = (proximo_tick_ms - ahora_ms()) / 1000
-                si resta_s < 0 { resta_s = 0 }
-
-                sea t_soc_c = leer_temp_mc(ruta_therm_soc) / 100
-                sea t_gpu_c = leer_temp_mc(ruta_therm_gpu) / 100
-                sea t_bat_c = leer_temp_mc(ruta_therm_batt) / 100
-                sea c_p0 = leer_entero_simple(ruta_cpu_p0) / 1000
-                sea c_p1 = leer_entero_simple(ruta_cpu_p1) / 1000
-                sea c_p2 = leer_entero_simple(ruta_cpu_p2) / 1000
-
-                sea g_mhz = 0
-                sea g_load = 0
-                si gpu_backend == "ged" {
-                    sea g_khz = leer_col_mm(gpu_dir + "/current_freqency", 1)
-                    si g_khz <= 0 { g_khz = leer_col_mm(gpu_dir + "/current_freqency", 0) }
-                    g_mhz = g_khz / 1000
-                    g_load = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
-                }
-                si gpu_backend == "kgsl" {
-                    g_mhz = leer_entero_simple(gpu_dir + "/devfreq/cur_freq") / 1000000
-                    g_load = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage")
-                }
-                si gpu_backend == "devfreq" {
-                    g_mhz = leer_entero_simple(gpu_dir + "/cur_freq") / 1000000
-                    g_load = 0
-                }
-
-                sea pant_on = 1
-                si pantalla_off == 1 { pant_on = 0 }
-
-                sea j = "{\"ok\":true"
-                j = j + ",\"version\":\"v1.4.0\""
-                j = j + ",\"estado\":\"" + estado_actual + "\""
-                j = j + ",\"modo\":\"" + modo_txt + "\""
-                j = j + ",\"perfil\":\"" + perfil + "\""
-                j = j + ",\"pausado\":" + a_texto(pausado)
-                j = j + ",\"ram_mb\":" + a_texto(ram_mb)
-                j = j + ",\"disksize_mb\":" + a_texto(disksize_mb)
-                j = j + ",\"memlimit_mb\":" + a_texto(v_limit_mb)
-                j = j + ",\"umbral_mb\":" + a_texto(umbral_mb)
-                j = j + ",\"umbral_recomp\":" + a_texto(umbral_recomp)
-                j = j + ",\"orig_mb\":" + a_texto(v_orig_mb)
-                j = j + ",\"compr_mb\":" + a_texto(v_compr_mb)
-                j = j + ",\"mem_mb\":" + a_texto(v_mem_mb)
-                j = j + ",\"huge\":" + a_texto(v_huge)
-                j = j + ",\"psi_avg10\":\"" + v_psi + "\""
-                j = j + ",\"ciclos\":" + a_texto(ciclos)
-                j = j + ",\"ultimo_ahorro_mb\":" + a_texto(ultimo_ahorro_mb)
-                j = j + ",\"ahorro_total_mb\":" + a_texto(ahorro_total_mb)
-                j = j + ",\"prox_evento_s\":" + a_texto(resta_s)
-                j = j + ",\"cpu_ok\":" + a_texto(cpu_uclamp_ok)
-                j = j + ",\"cpu_on\":" + a_texto(cpu_on)
-                j = j + ",\"cpu_resumen\":\"" + cpu_resumen + "\""
-                j = j + ",\"cpu_p0_mhz\":" + a_texto(c_p0)
-                j = j + ",\"cpu_p1_mhz\":" + a_texto(c_p1)
-                j = j + ",\"cpu_p2_mhz\":" + a_texto(c_p2)
-                j = j + ",\"gpu_backend\":\"" + gpu_backend + "\""
-                j = j + ",\"gpu_on\":" + a_texto(gpu_on)
-                j = j + ",\"gpu_resumen\":\"" + gpu_resumen + "\""
-                j = j + ",\"gpu_mhz\":" + a_texto(g_mhz)
-                j = j + ",\"gpu_load\":" + a_texto(g_load)
-                j = j + ",\"soc_perfil\":\"" + soc_perfil + "\""
-                j = j + ",\"soc_efectivo\":\"" + soc_efectivo + "\""
-                j = j + ",\"brillo_ok\":" + a_texto(brillo_ok)
-                j = j + ",\"pantalla_on\":" + a_texto(pant_on)
-                j = j + ",\"nivel_termico\":" + a_texto(nivel_termico)
-                j = j + ",\"temp_soc_d\":" + a_texto(t_soc_c)
-                j = j + ",\"temp_gpu_d\":" + a_texto(t_gpu_c)
-                j = j + ",\"temp_batt_d\":" + a_texto(t_bat_c)
-                j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
-                j = j + ",\"luxnet_id\":\"" + mi_id + "\""
-                j = j + ",\"nota\":\"" + nota + "\"}"
-
-                ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(j))
             }
+        } capturar err_lxp {
         }
-        ok = luxnet_cerrar(conn)
+        intentar {
+            ok = luxnet_cerrar(conn)
+        } capturar err_cierre {
+        }
     }
 
     // B. Tick del gobernador CPU/GPU + pantalla + modo Auto + histeresis termica (cada 3s)
