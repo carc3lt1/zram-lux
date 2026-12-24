@@ -1,4 +1,8 @@
 #!/system/bin/sh
+
+_ZDIR="${0%/*}"
+chmod 0755 "$_ZDIR/bin/lux" "$_ZDIR/bin/zram-ctl" "$_ZDIR/bin/zram-cronos" 2>/dev/null
+chmod 0644 "$_ZDIR/webroot/index.html" 2>/dev/null
 export PATH=/system/bin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH
 
 MOD=${0%/*}

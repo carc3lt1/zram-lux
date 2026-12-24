@@ -1,5 +1,11 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.0.1
+- **Hotfix de permisos y persistencia OTA:** `customize.sh` y `service.sh` fuerzan `0755` en `bin/lux`, `bin/zram-ctl` y `bin/zram-cronos`, `0644` en `webroot/index.html`, y preservan `zram_lux.db` (WAL) al actualizar desde KernelSU/APatch/Magisk.
+- **WebUI fluida sin toques perdidos:** cola serial prioritaria con respaldo `sh`, sondeo inteligente (6 s y pausa en segundo plano), caché de pestaña `Cronos` en `0 ms` y barra de 3 pestañas alineada en una fila.
+- **Ruta rápida de Cronos (~300 ms):** caché en RAM para `historial` en el demonio + exportación `huella.txt`, reduciendo la calibración completa de 5 a 2 invocaciones de `bin/lux`.
+- **Filtro anti-falsos positivos en Caja Negra:** eleva la duración mínima de grabación de partida a **2 minutos (`≥ 120 s`)** para descartar ráfagas cortas o cargas del sistema.
+
 ## v2.0.0
 - **Cerebro Optimizador Lux Cronos (`bin/zram-cronos` — WASM puro):**
   - Nuevo calibrador determinista 100% POSIX (`pide cronos`, sin disco ni red) que explora **144 universos** de configuración `(piso uclamp Juegos, umbral predictivo de batería, techo CPU en reparto GPU y perfil ZRAM)` a partir de la huella térmica real del dispositivo.

@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.0.0-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.0.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.0.1-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.0.1-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.0.0-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.0.1-arm64.zip'"
   exit 1
 fi
 
@@ -91,7 +91,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.0.0-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.0.1-arm64.zip'"
   exit 1
 fi
 

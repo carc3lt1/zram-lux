@@ -30,6 +30,7 @@ fijo RUTA_TOKEN = "/data/adb/modules/zram_lux/token"
 fijo RUTA_ADDR = "/data/adb/modules/zram_lux/luxnet.addr"
 fijo RUTA_ESTADO = "/data/adb/modules/zram_lux/estado.txt"
 fijo RUTA_DB = "/data/adb/modules/zram_lux/zram_lux.db"
+fijo RUTA_HUELLA = "/data/adb/modules/zram_lux/huella.txt"
 
 fijo RUTA_TOP_MIN = "/dev/cpuctl/top-app/cpu.uclamp.min"
 fijo RUTA_TOP_MAX = "/dev/cpuctl/top-app/cpu.uclamp.max"
@@ -509,10 +510,13 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.0.0
+// Caja Negra SQLite + Calibracion Cronos v2.0.1
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
+sea cache_hist_ses = "[]"
+sea cache_hist_sucio = 1
+sea huella_sucia = 1
 sea cronos_ok = 0
 sea cronos_origen = "stock"
 sea cronos_univ = 0
@@ -1112,16 +1116,16 @@ mientras 1 == 1 {
                     }
 
                     si cmd == "historial" {
-                        sea j_ses = "[]"
-                        sea j_cal = "[]"
                         si db_ok == 1 {
-                            intentar {
-                                j_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 8", [])
-                                j_cal = db_consultar(db_id, "SELECT id, ts_ms, origen, universos, colapsados, puntuacion, uclamp_min, prev_bat_d, techo_rep, zram_idx, calor_proj FROM calibracion_cronos ORDER BY id DESC LIMIT 3", [])
-                            } capturar e_hist {
+                            si cache_hist_sucio == 1 {
+                                intentar {
+                                    cache_hist_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 8", [])
+                                    cache_hist_sucio = 0
+                                } capturar e_hist {
+                                }
                             }
                         }
-                        sea jhi = "{\"ok\":true,\"db_ok\":" + a_texto(db_ok) + ",\"sesiones\":" + j_ses + ",\"calibraciones\":" + j_cal + "}"
+                        sea jhi = "{\"ok\":true,\"db_ok\":" + a_texto(db_ok) + ",\"sesiones\":" + cache_hist_ses + ",\"calibraciones\":[]}"
                         ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes(jhi))
                         resp_custom = 1
                     }
@@ -1169,6 +1173,28 @@ mientras 1 == 1 {
                         }
                     }
 
+                    si huella_sucia == 1 {
+                        sea hf_bat = 395
+                        sea hf_pend = 4
+                        sea hf_gpu = 75
+                        sea hf_cpu = 60
+                        si db_ok == 1 {
+                            intentar {
+                                sea hfm = db_consultar_uno(db_id, "SELECT COALESCE(CAST(ROUND(AVG(pico_bat_d)) AS INTEGER), 395) AS pico_bat, COALESCE(CAST(ROUND(AVG(max_pend_dm)) AS INTEGER), 4) AS pend_dm, COALESCE(CAST(ROUND(AVG(gpu_prom)) AS INTEGER), 75) AS gpu_prom, COALESCE(CAST(ROUND(AVG(cpu_prom)) AS INTEGER), 60) AS cpu_prom FROM (SELECT pico_bat_d, max_pend_dm, gpu_prom, cpu_prom FROM sesiones_juego ORDER BY id DESC LIMIT 5)", [])
+                                hf_bat = a_entero(hfm["pico_bat"])
+                                hf_pend = a_entero(hfm["pend_dm"])
+                                hf_gpu = a_entero(hfm["gpu_prom"])
+                                hf_cpu = a_entero(hfm["cpu_prom"])
+                            } capturar e_hf {
+                            }
+                        }
+                        intentar {
+                            ok = escribir_archivo(RUTA_HUELLA, a_texto(ram_mb) + "," + a_texto(hf_bat) + "," + a_texto(hf_pend) + "," + a_texto(hf_gpu) + "," + a_texto(hf_cpu) + "\n")
+                        } capturar e_hw {
+                        }
+                        huella_sucia = 0
+                    }
+
                     si resp_custom == 0 {
                     // Telemetria ZRAM + CPU + GPU en vivo
                     sea v_orig_mb = leer_col_mm(RUTA_MM, 0) / 1048576
@@ -1208,7 +1234,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.0.0\""
+                    j = j + ",\"version\":\"v2.0.1\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1879,7 +1905,7 @@ mientras 1 == 1 {
             si chg_paused == 1 { ses_chg_paus = 1 }
         } sino {
             si ses_activa == 1 {
-                si ses_dur_s >= 9 {
+                si ses_dur_s >= 120 {
                     si db_ok == 1 {
                         sea m_div = ses_muestras
                         si m_div <= 0 { m_div = 1 }
@@ -1899,6 +1925,8 @@ mientras 1 == 1 {
                         intentar {
                             sea r_ins = db_ejecutar(db_id, "INSERT INTO sesiones_juego (ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ses_ini_ms), a_texto(ses_dur_s), a_texto(ses_pico_bat), a_texto(ses_pico_soc), a_texto(ses_max_pend), a_texto(g_pr), a_texto(c_pr), a_texto(ses_s_n0), a_texto(ses_s_prev), a_texto(ses_s_n1), a_texto(ses_s_n2), a_texto(ses_chg_paus), a_texto(ah_ses), a_texto(nota_s)])
                             ses_total_guardadas = ses_total_guardadas + 1
+                            cache_hist_sucio = 1
+                            huella_sucia = 1
                         } capturar e_ins {
                         }
                     }

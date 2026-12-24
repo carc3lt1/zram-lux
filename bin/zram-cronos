@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Calibrador puro Lux Cronos para ZRAM Lux v2.0.0 (POSIX sh, cero dependencias externas)
+# Calibrador puro Lux Cronos para ZRAM Lux v2.0.1 (ruta rapida: solo 2 invocaciones de bin/lux)
 
 MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 LUX="$MOD/bin/lux"
@@ -24,16 +24,28 @@ if [ "${1:-}" = "--probar" ]; then
 else
   ORIGEN="${1:-manual}"
   TMP_LUX="$MOD/.cronos_tmp.lux"
-  H_JSON=$("$CTL" huella 2>/dev/null)
-  if ! printf '%s' "$H_JSON" | grep -q '"ok":true'; then
-    printf '{"ok":false,"error":"sin_huella_gobernador"}\n'
-    exit 1
+  if [ -s "$MOD/huella.txt" ]; then
+    OLD_IFS="$IFS"
+    IFS=','
+    read -r r_ram r_bat r_pend r_gpu r_cpu < "$MOD/huella.txt"
+    IFS="$OLD_IFS"
+    [ -n "$r_ram" ] && RAM_MB="$r_ram"
+    [ -n "$r_bat" ] && PICO_BAT="$r_bat"
+    [ -n "$r_pend" ] && PEND_DM="$r_pend"
+    [ -n "$r_gpu" ] && GPU_PROM="$r_gpu"
+    [ -n "$r_cpu" ] && CPU_PROM="$r_cpu"
+  else
+    H_JSON=$("$CTL" huella 2>/dev/null)
+    if ! printf '%s' "$H_JSON" | grep -q '"ok":true'; then
+      printf '{"ok":false,"error":"sin_huella_gobernador"}\n'
+      exit 1
+    fi
+    v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"ram_mb": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && RAM_MB="$v"
+    v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pico_bat": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PICO_BAT="$v"
+    v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pend_dm": *\([-0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PEND_DM="$v"
+    v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"gpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && GPU_PROM="$v"
+    v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"cpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CPU_PROM="$v"
   fi
-  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"ram_mb": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && RAM_MB="$v"
-  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pico_bat": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PICO_BAT="$v"
-  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"pend_dm": *\([-0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && PEND_DM="$v"
-  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"gpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && GPU_PROM="$v"
-  v=$(printf '%s\n' "$H_JSON" | sed -n 's/.*"cpu_prom": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CPU_PROM="$v"
 fi
 
 [ "$PEND_DM" -lt 0 ] 2>/dev/null && PEND_DM=0
@@ -49,7 +61,6 @@ sea pend_dm = $PEND_DM
 sea gpu_prom = $GPU_PROM
 sea cpu_prom = $CPU_PROM
 
-// 4 dimensiones = 4 x 4 x 3 x 3 = 144 universos deterministas
 sea uclamp_idx = cronos_elegir(0, 3)
 sea prev_idx = cronos_elegir(0, 3)
 sea rep_idx = cronos_elegir(0, 2)
@@ -62,7 +73,6 @@ sea techo_rep = 75 + (rep_idx * 5)
 sea carga_extra = (uclamp_idx * 4) + (rep_idx * 3) + (prev_idx * 5)
 sea calor_proj = pico_bat_d + (pend_dm / 2) + carga_extra - 8
 
-// Techo termico adaptativo para garantizar siempre >= 1 universo valido
 sea techo_bat = 422
 si pico_bat_d + (pend_dm / 2) - 8 > 420 {
     techo_bat = pico_bat_d + (pend_dm / 2) - 4
@@ -126,9 +136,15 @@ if [ "$MODO_PROBAR" -eq 1 ]; then
 fi
 
 RES=$("$CTL" calibrar "${ORIGEN},${U_EXP},${U_COL},${PTS},${UCL},${PREV},${REP},${ZIDX},${CPROJ}")
+OBJ_PERFIL=""
 case "$ZIDX" in
-  0) "$CTL" perfil suave >/dev/null 2>&1 ;;
-  1) "$CTL" perfil equilibrado >/dev/null 2>&1 ;;
-  2) "$CTL" perfil agresivo >/dev/null 2>&1 ;;
+  0) OBJ_PERFIL="suave" ;;
+  1) OBJ_PERFIL="equilibrado" ;;
+  2) OBJ_PERFIL="agresivo" ;;
 esac
+ACT_PERFIL=""
+[ -f "$MOD/perfil.txt" ] && read -r ACT_PERFIL < "$MOD/perfil.txt"
+if [ -n "$OBJ_PERFIL" ] && [ "$ACT_PERFIL" != "$OBJ_PERFIL" ]; then
+  "$CTL" perfil "$OBJ_PERFIL" >/dev/null 2>&1
+fi
 printf '%s\n' "$RES"

@@ -91,7 +91,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.0.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.0.1</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -269,7 +269,7 @@
           <div class="pill" id="dbPill">SQLite</div>
         </div>
         <div id="listaSesiones">
-          <div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 9 s) se guarda automáticamente.</div>
+          <div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 2 min) se guarda automáticamente.</div>
         </div>
         <div class="stat-s" style="margin-top:8px">Barra térmica: <span style="color:#22c55e">■ N0</span> · <span style="color:#38bdf8">■ Predictivo</span> · <span style="color:#f59e0b">■ N1</span> · <span style="color:#ef4444">■ N2</span></div>
       </div>
@@ -308,6 +308,8 @@
     let cargandoHist = false;
     let ultSesN = -1;
     let tabActual = 'zram';
+    let histCargadoSesN = -1;
+    let ultHistRaw = '';
     let ocupado = false;
     let estaPausado = 0;
     let cpuOn = 0, gpuOn = 0;
@@ -332,7 +334,7 @@
       document.getElementById('panelZram').classList.toggle('show', t === 'zram');
       document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
       document.getElementById('panelCronos').classList.toggle('show', t === 'cronos');
-      if (t === 'cronos') cargarHistorial(false);
+      if (t === 'cronos' && (histCargadoSesN === -1 || (ultSesN >= 0 && histCargadoSesN !== ultSesN))) setTimeout(() => cargarHistorial(false), 120);
     }
 
     function toast(msg) {
@@ -509,25 +511,55 @@
       }
     }
 
-    async function enviar(cmd, arg, silencioso) {
-      if (ocupado) return;
-      ocupado = true;
-      try {
-        const full = arg ? (CTL + ' ' + cmd + ' ' + arg) : (CTL + ' ' + cmd);
-        const out = await ksuExec(full);
-        const idx = out.indexOf('{');
-        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
-        if (!json.ok) throw new Error(json.error || 'Error LuxNet');
-        pintar(json);
-        if (!silencioso && json.nota) toast('Listo: ' + json.nota);
-      } catch (e) {
-        const pill = document.getElementById('estadoPill');
-        pill.textContent = 'sin conexión';
-        pill.className = 'pill err';
-        if (!silencioso) toast(e.message);
-      } finally {
-        ocupado = false;
+    let colaAccion = null;
+    let enVuelo = false;
+    let ultInteraccionMs = 0;
+
+    function ejecutarEnCola(fn, esAuto, avisoCola) {
+      if (esAuto) {
+        if (document.hidden || enVuelo || colaAccion) return Promise.resolve();
+        if (Date.now() - ultInteraccionMs < 2500) return Promise.resolve();
+      } else {
+        ultInteraccionMs = Date.now();
       }
+      if (enVuelo) {
+        if (!esAuto) {
+          colaAccion = fn;
+          if (avisoCola) toast('Aplicando...');
+        }
+        return Promise.resolve();
+      }
+      enVuelo = true;
+      ocupado = true;
+      return Promise.resolve().then(fn).finally(() => {
+        enVuelo = false;
+        ocupado = false;
+        if (colaAccion) {
+          const sig = colaAccion;
+          colaAccion = null;
+          ejecutarEnCola(sig, false, false);
+        }
+      });
+    }
+
+    async function enviar(cmd, arg, silencioso) {
+      const esAuto = !!silencioso && cmd === 'estado';
+      return ejecutarEnCola(async () => {
+        try {
+          const full = arg ? ('sh ' + CTL + ' ' + cmd + ' ' + arg) : ('sh ' + CTL + ' ' + cmd);
+          const out = await ksuExec(full);
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'Error LuxNet');
+          pintar(json);
+          if (!silencioso && json.nota) toast('Listo: ' + json.nota);
+        } catch (e) {
+          const pill = document.getElementById('estadoPill');
+          pill.textContent = 'sin conexión';
+          pill.className = 'pill err';
+          if (!silencioso) toast(e.message);
+        }
+      }, esAuto, !silencioso);
     }
 
     function togglePausa() { enviar(estaPausado ? 'reanudar' : 'pausar', ''); }
@@ -545,8 +577,11 @@
     function renderSesiones(ses) {
       const box = document.getElementById('listaSesiones');
       if (!box) return;
+      const raw = JSON.stringify(ses || []);
+      if (raw === ultHistRaw) return;
+      ultHistRaw = raw;
       if (!Array.isArray(ses) || ses.length === 0) {
-        box.innerHTML = '<div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 9 s) se guarda automáticamente.</div>';
+        box.innerHTML = '<div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 2 min) se guarda automáticamente.</div>';
         return;
       }
       box.innerHTML = ses.map(s => {
@@ -574,45 +609,42 @@
     }
 
     async function cargarHistorial(mostrarToast) {
-      if (cargandoHist) return;
-      cargandoHist = true;
-      try {
-        const out = await ksuExec(CTL + ' historial');
-        const idx = out.indexOf('{');
-        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
-        if (!json.ok) throw new Error(json.error || 'Error SQLite');
-        renderSesiones(json.sesiones || []);
-        if (mostrarToast) toast('Historial actualizado');
-      } catch (e) {
-        if (mostrarToast) toast(e.message || 'Sin acceso a historial');
-      } finally {
-        cargandoHist = false;
-      }
+      return ejecutarEnCola(async () => {
+        try {
+          const out = await ksuExec('sh ' + CTL + ' historial');
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'Error SQLite');
+          renderSesiones(json.sesiones || []);
+          if (mostrarToast) toast('Historial actualizado');
+        } catch (e) {
+          if (mostrarToast) toast(e.message || 'Sin acceso a historial');
+        }
+      }, false, mostrarToast);
     }
 
     async function calibrarCronos() {
-      if (ocupado) return;
-      ocupado = true;
-      const btn = document.getElementById('btnCronos');
-      if (btn) { btn.disabled = true; btn.textContent = 'Explorando 144 universos...'; }
-      try {
-        const out = await ksuExec(CRONOS_BIN + ' manual');
-        const idx = out.indexOf('{');
-        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
-        if (!json.ok) throw new Error(json.error || 'Error Cronos');
-        pintar(json);
-        toast('Cronos listo: ' + json.cronos_univ + ' universos · pts ' + json.cronos_pts);
-      } catch (e) {
-        toast(e.message || 'Error al calibrar');
-      } finally {
-        ocupado = false;
-        if (btn) { btn.disabled = false; btn.textContent = 'Calibrar con Cronos'; }
-      }
-      cargarHistorial(false);
+      return ejecutarEnCola(async () => {
+        const btn = document.getElementById('btnCronos');
+        if (btn) { btn.disabled = true; btn.textContent = 'Explorando 144 universos...'; }
+        try {
+          const out = await ksuExec('sh ' + CRONOS_BIN + ' manual');
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'Error Cronos');
+          pintar(json);
+          toast('Cronos listo: ' + json.cronos_univ + ' universos · pts ' + json.cronos_pts);
+
+        } catch (e) {
+          toast(e.message || 'Error al calibrar');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Calibrar con Cronos'; }
+        }
+      }, false, true);
     }
 
     enviar('estado', '', true);
-    setInterval(() => enviar('estado', '', true), 3500);
+    setInterval(() => enviar('estado', '', true), 6000);
   </script>
 </body>
 </html>

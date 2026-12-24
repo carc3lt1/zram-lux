@@ -160,3 +160,16 @@ else
   ui_print " "
   ui_print "-> Instalacion completa (Root nativo). Reinicia para activar."
 fi
+
+# Hotfix v2.0.1: permisos ejecutables + preservar Caja Negra SQLite en OTA
+for b in lux zram-ctl zram-cronos; do
+  if [ -f "$MODPATH/bin/$b" ]; then
+    set_perm "$MODPATH/bin/$b" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/bin/$b"
+  fi
+done
+[ -f "$MODPATH/webroot/index.html" ] && (set_perm "$MODPATH/webroot/index.html" 0 0 0644 2>/dev/null || chmod 0644 "$MODPATH/webroot/index.html")
+for dbf in zram_lux.db zram_lux.db-wal zram_lux.db-shm; do
+  if [ -f "/data/adb/modules/zram_lux/$dbf" ] && [ ! -f "$MODPATH/$dbf" ]; then
+    cp -af "/data/adb/modules/zram_lux/$dbf" "$MODPATH/$dbf" 2>/dev/null || true
+  fi
+done
