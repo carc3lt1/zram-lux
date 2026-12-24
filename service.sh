@@ -193,7 +193,7 @@ detectar_soc() {
     fi
   fi
 
-  local cpu_p0="" cpu_p1="" cpu_p2="" idx=0
+  local cpu_p0="" cpu_p1="" cpu_p2="" cpu_max_mhz=0 idx=0
   for p in /sys/devices/system/cpu/cpufreq/policy*; do
     [ -r "$p/scaling_cur_freq" ] || continue
     real_p=$(readlink -f "$p/scaling_cur_freq" 2>/dev/null || echo "$p/scaling_cur_freq")
@@ -202,8 +202,18 @@ detectar_soc() {
       1) cpu_p1="$real_p" ;;
       2) cpu_p2="$real_p" ;;
     esac
+    mf=$(cat "$p/cpuinfo_max_freq" 2>/dev/null)
+    [ -z "$mf" ] && mf=$(cat "$p/scaling_max_freq" 2>/dev/null)
+    case "$mf" in
+      ''|*[!0-9]*) ;;
+      *)
+        mf_m=$((mf / 1000))
+        [ "$mf_m" -gt "$cpu_max_mhz" ] && cpu_max_mhz=$mf_m
+        ;;
+    esac
     idx=$((idx + 1))
   done
+  [ "$cpu_max_mhz" -le 0 ] && cpu_max_mhz=2600
 
   # Elige la frecuencia real exacta mas cercana al porcentaje objetivo en una tabla ordenada
   elegir_freq_pct() {
@@ -362,6 +372,9 @@ detectar_soc() {
       [ "$fs" -gt "$dmax_s" ] && dmax_s="$fs"
     done
 
+    local dram_gov=$(cat "$dram_dir/governor" 2>/dev/null)
+    [ "$dram_gov" = "userspace" ] && dmax_s=0
+
     if [ "$dmax_s" -gt 0 ]; then
       local target_s=$(( (dmax_s * 45) / 100 ))
       local best_s=0
@@ -427,6 +440,7 @@ bg_max_orig=$bg_max_orig
 cpu_p0=$cpu_p0
 cpu_p1=$cpu_p1
 cpu_p2=$cpu_p2
+cpu_max_mhz=$cpu_max_mhz
 gpu_backend=$gpu_backend
 gpu_dir=$gpu_dir
 gpu_max_opp=$gpu_max_opp

@@ -121,7 +121,7 @@ funcion restaurar_cpu_stock(soporta: entero, t_min: texto, t_max: texto, t_lat: 
     retorna 1
 }
 
-funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero) -> texto {
+funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto) -> texto {
     si soporta == 0 { retorna "no_soportado" }
     sea t_min = "10.00"
     sea t_max = "max"
@@ -145,12 +145,41 @@ funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero) -
         t_max = "max"
         t_lat = "1"
         bg_max = "25.00"
+        si nivel_t == 0 {
+            si reparto == "gpu" {
+                t_min = "15.00"
+                t_max = "85.00"
+            }
+        }
     }
 
     si perfil_ef != "reposo" {
+        si nivel_t == 0 {
+            si term_prev == 1 {
+                si perfil_ef != "ahorro" {
+                    si perfil_ef == "juegos" {
+                        si reparto == "gpu" {
+                            t_min = "10.00"
+                            t_max = "82.00"
+                        } sino {
+                            t_min = "15.00"
+                            t_max = "90.00"
+                        }
+                    } sino {
+                        t_min = "0.00"
+                        t_max = "90.00"
+                    }
+                }
+            }
+        }
         si nivel_t == 1 {
             t_min = "0.00"
-            si perfil_ef != "ahorro" { t_max = "80.00" }
+            si perfil_ef != "ahorro" {
+                t_max = "80.00"
+                si perfil_ef == "juegos" {
+                    si reparto == "gpu" { t_max = "75.00" }
+                }
+            }
             bg_max = "30.00"
         }
         si nivel_t >= 2 {
@@ -191,7 +220,7 @@ funcion restaurar_gpu_stock(backend: texto, dir: texto, max_opp: entero, fmin: e
     retorna 0
 }
 
-funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: entero, f35: entero, f50: entero, f60: entero, f75: entero, fmax: entero, perfil_ef: texto, nivel_t: entero) -> texto {
+funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: entero, f35: entero, f50: entero, f60: entero, f75: entero, fmax: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto) -> texto {
     si backend == "ged" {
         sea up = 0
         sea boost = max_opp
@@ -207,10 +236,38 @@ funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: en
         si perfil_ef == "juegos" {
             up = 0
             boost = (max_opp * 65) / 100
+            si reparto == "cpu" {
+                up = (max_opp * 25) / 100
+                boost = max_opp
+            }
+            si reparto == "gpu" {
+                boost = (max_opp * 60) / 100
+            }
+        }
+
+        si nivel_t == 0 {
+            si term_prev == 1 {
+                si perfil_ef != "reposo" {
+                    si perfil_ef != "ahorro" {
+                        sea up_p = (max_opp * 15) / 100
+                        si up_p > up { up = up_p }
+                        si perfil_ef == "juegos" {
+                            si reparto == "cpu" {
+                                boost = max_opp
+                            } sino {
+                                boost = (max_opp * 80) / 100
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         si nivel_t == 1 {
             sea up1 = (max_opp * 25) / 100
+            si perfil_ef == "juegos" {
+                si reparto == "cpu" { up1 = (max_opp * 35) / 100 }
+            }
             si up1 > up { up = up1 }
             boost = max_opp
         }
@@ -231,15 +288,49 @@ funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: en
             sea c_min = fmin
             si perfil_ef == "reposo" { si f50 > 0 { c_max = f50 } }
             si perfil_ef == "ahorro" { si f60 > 0 { c_max = f60 } }
-            si perfil_ef == "juegos" { si f35 > 0 { c_min = f35 } }
+            si perfil_ef == "juegos" {
+                si f35 > 0 { c_min = f35 }
+                si reparto == "cpu" {
+                    si f75 > 0 { c_max = f75 }
+                    c_min = fmin
+                }
+                si reparto == "gpu" {
+                    si f50 > 0 { c_min = f50 }
+                }
+            }
+            si nivel_t == 0 {
+                si term_prev == 1 {
+                    si perfil_ef != "reposo" {
+                        si perfil_ef != "ahorro" {
+                            si f75 > 0 {
+                                sea c_prev = (f75 + fmax) / 2
+                                si c_prev < c_max { c_max = c_prev }
+                            }
+                            si perfil_ef == "juegos" {
+                                si reparto == "cpu" {
+                                    c_min = fmin
+                                } sino {
+                                    si f35 > 0 { c_min = f35 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             si nivel_t == 1 {
                 si f75 > 0 { si f75 < c_max { c_max = f75 } }
+                si perfil_ef == "juegos" {
+                    si reparto == "cpu" {
+                        si f60 > 0 { si f60 < c_max { c_max = f60 } }
+                    }
+                }
                 c_min = fmin
             }
             si nivel_t >= 2 {
                 si f50 > 0 { si f50 < c_max { c_max = f50 } }
                 c_min = fmin
             }
+            si c_min > c_max { c_min = fmin }
             sea r = escribir_archivo(dir + "/devfreq/max_freq", a_texto(c_max))
             r = escribir_archivo(dir + "/devfreq/min_freq", a_texto(c_min))
             retorna a_texto(c_min / 1000000) + "-" + a_texto(c_max / 1000000) + " MHz"
@@ -252,15 +343,49 @@ funcion aplicar_gpu_perfil(backend: texto, dir: texto, max_opp: entero, fmin: en
             sea c_min = fmin
             si perfil_ef == "reposo" { si f50 > 0 { c_max = f50 } }
             si perfil_ef == "ahorro" { si f60 > 0 { c_max = f60 } }
-            si perfil_ef == "juegos" { si f35 > 0 { c_min = f35 } }
+            si perfil_ef == "juegos" {
+                si f35 > 0 { c_min = f35 }
+                si reparto == "cpu" {
+                    si f75 > 0 { c_max = f75 }
+                    c_min = fmin
+                }
+                si reparto == "gpu" {
+                    si f50 > 0 { c_min = f50 }
+                }
+            }
+            si nivel_t == 0 {
+                si term_prev == 1 {
+                    si perfil_ef != "reposo" {
+                        si perfil_ef != "ahorro" {
+                            si f75 > 0 {
+                                sea c_prev = (f75 + fmax) / 2
+                                si c_prev < c_max { c_max = c_prev }
+                            }
+                            si perfil_ef == "juegos" {
+                                si reparto == "cpu" {
+                                    c_min = fmin
+                                } sino {
+                                    si f35 > 0 { c_min = f35 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             si nivel_t == 1 {
                 si f75 > 0 { si f75 < c_max { c_max = f75 } }
+                si perfil_ef == "juegos" {
+                    si reparto == "cpu" {
+                        si f60 > 0 { si f60 < c_max { c_max = f60 } }
+                    }
+                }
                 c_min = fmin
             }
             si nivel_t >= 2 {
                 si f50 > 0 { si f50 < c_max { c_max = f50 } }
                 c_min = fmin
             }
+            si c_min > c_max { c_min = fmin }
             sea r = escribir_archivo(dir + "/max_freq", a_texto(c_max))
             r = escribir_archivo(dir + "/min_freq", a_texto(c_min))
             retorna a_texto(c_min / 1000000) + "-" + a_texto(c_max / 1000000) + " MHz"
@@ -344,6 +469,7 @@ sea dram_min_orig = ""
 sea dram_f50 = ""
 sea dram_div = 1000000
 sea dram_ok = 0
+sea dram_f50_num = 0
 sea vm_swap_orig = ""
 sea vm_vfs_orig = ""
 sea vm_ok = 0
@@ -352,6 +478,33 @@ sea ra_orig = ""
 sea ra_juegos = ""
 sea mem_boost_on = 0
 sea dram_boost_on = 0
+sea cpu_max_mhz = 2600
+sea term_prev = 0
+sea ticks_prev_on = 0
+sea ticks_prev_off = 0
+sea pend_bat_dm = 0
+sea t_bat_ult = 0
+sea bh_init = 0
+sea bh0 = 0
+sea bh1 = 0
+sea bh2 = 0
+sea bh3 = 0
+sea bh4 = 0
+sea bh5 = 0
+sea bh6 = 0
+sea bh7 = 0
+sea bh8 = 0
+sea bh9 = 0
+sea sh_init = 0
+sea sh0 = 0
+sea sh1 = 0
+sea sh2 = 0
+sea sh3 = 0
+sea sh4 = 0
+sea reparto_modo = "mix"
+sea reparto_pend = "mix"
+sea ticks_rep = 0
+sea cpu_pct_ult = 0
 
 si existe_archivo(RUTA_SOC_CFG) {
     sea sraw = recortar(leer_archivo(RUTA_SOC_CFG))
@@ -419,6 +572,10 @@ si existe_archivo(RUTA_SOC_CFG) {
         si empieza_con(ln, "therm_gpu=") { ruta_therm_gpu = reemplazar(ln, "therm_gpu=", "") }
         si empieza_con(ln, "therm_batt=") { ruta_therm_batt = reemplazar(ln, "therm_batt=", "") }
         si empieza_con(ln, "ruta_brillo=") { ruta_brillo = reemplazar(ln, "ruta_brillo=", "") }
+        si empieza_con(ln, "cpu_max_mhz=") {
+            sea cmx = reemplazar(ln, "cpu_max_mhz=", "")
+            si longitud(cmx) > 0 { cpu_max_mhz = a_entero(cmx) }
+        }
         si empieza_con(ln, "dram_dir=") { dram_dir = reemplazar(ln, "dram_dir=", "") }
         si empieza_con(ln, "dram_min_orig=") { dram_min_orig = reemplazar(ln, "dram_min_orig=", "") }
         si empieza_con(ln, "dram_f50=") { dram_f50 = reemplazar(ln, "dram_f50=", "") }
@@ -441,8 +598,11 @@ si longitud(ruta_brillo) > 0 {
 }
 si dram_div <= 0 { dram_div = 1000000 }
 si longitud(dram_dir) > 0 {
+    si existe_archivo(dram_dir + "/cur_freq") { dram_ok = 1 }
     si longitud(dram_f50) > 0 {
-        si existe_archivo(dram_dir + "/min_freq") { dram_ok = 1 }
+        si existe_archivo(dram_dir + "/min_freq") {
+            dram_f50_num = a_entero(dram_f50)
+        }
     }
 }
 si longitud(vm_swap_orig) > 0 {
@@ -619,7 +779,7 @@ mientras 1 == 1 {
                             si cpu_uclamp_ok == 1 {
                                 cpu_on = 1
                                 ok = escribir_archivo(RUTA_CPU_ON, "1\n")
-                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
                                 nota = "cpu_activado"
                             } sino {
                                 nota = "cpu_no_soportado"
@@ -639,7 +799,7 @@ mientras 1 == 1 {
                             si gpu_backend != "none" {
                                 gpu_on = 1
                                 ok = escribir_archivo(RUTA_GPU_ON, "1\n")
-                                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
+                                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
                                 nota = "gpu_activado"
                             } sino {
                                 nota = "gpu_no_soportado"
@@ -684,10 +844,10 @@ mientras 1 == 1 {
                             nota = "soc_juegos"
                         }
                         si cpu_on == 1 {
-                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
                         }
                         si gpu_on == 1 {
-                            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
+                            gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
                         }
                         sea q_mem = 0
                         si soc_efectivo == "juegos" {
@@ -696,7 +856,13 @@ mientras 1 == 1 {
                         }
                         sea q_dram = 0
                         si q_mem == 1 {
-                            si nivel_termico == 0 { q_dram = 1 }
+                            si nivel_termico == 0 {
+                                si term_prev == 0 {
+                                    q_dram = 1
+                                } sino {
+                                    si t_bat_ult < 405 { q_dram = 1 }
+                                }
+                            }
                         }
                         si q_mem != mem_boost_on {
                             intentar {
@@ -721,18 +887,35 @@ mientras 1 == 1 {
                             }
                             mem_boost_on = q_mem
                         }
-                        si q_dram != dram_boost_on {
+                        si dram_f50_num <= 0 { q_dram = 0 }
+                        si q_dram == 1 {
                             si dram_ok == 1 {
-                                intentar {
-                                    si q_dram == 1 {
-                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
-                                    } sino {
-                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                                sea subir_d = 0
+                                si dram_boost_on == 0 { subir_d = 1 }
+                                si subir_d == 0 {
+                                    si dram_f50_num > 0 {
+                                        sea d_min_act = leer_entero_simple(dram_dir + "/min_freq")
+                                        si d_min_act < dram_f50_num { subir_d = 1 }
                                     }
-                                } capturar e_dram {
+                                }
+                                si subir_d == 1 {
+                                    intentar {
+                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
+                                    } capturar e_dram {
+                                    }
                                 }
                             }
-                            dram_boost_on = q_dram
+                            dram_boost_on = 1
+                        } sino {
+                            si dram_boost_on == 1 {
+                                si dram_ok == 1 {
+                                    intentar {
+                                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                                    } capturar e_dram {
+                                    }
+                                }
+                                dram_boost_on = 0
+                            }
                         }
                     }
 
@@ -802,7 +985,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v1.5.0\""
+                    j = j + ",\"version\":\"v1.6.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -854,6 +1037,11 @@ mientras 1 == 1 {
                     j = j + ",\"mem_boost\":" + a_texto(mem_boost_on)
                     j = j + ",\"vm_swap\":" + a_texto(v_sw)
                     j = j + ",\"vm_vfs\":" + a_texto(v_vf)
+                    j = j + ",\"cpu_max_mhz\":" + a_texto(cpu_max_mhz)
+                    j = j + ",\"cpu_pct\":" + a_texto(cpu_pct_ult)
+                    j = j + ",\"term_prev\":" + a_texto(term_prev)
+                    j = j + ",\"pend_bat_dm\":" + a_texto(pend_bat_dm)
+                    j = j + ",\"reparto\":\"" + reparto_modo + "\""
                     j = j + ",\"luxnet_addr\":\"" + addr_srv + "\""
                     j = j + ",\"luxnet_id\":\"" + mi_id + "\""
                     j = j + ",\"nota\":\"" + nota + "\"}"
@@ -1060,6 +1248,202 @@ mientras 1 == 1 {
             }
         }
 
+        // B3.5. Termica predictiva (dT/dt) y Presupuesto dinamico (CPU vs GPU)
+        sea tb_act = leer_temp_mc(ruta_therm_batt) / 100
+        sea ts_act = leer_temp_mc(ruta_therm_soc) / 100
+        si tb_act > 0 {
+            t_bat_ult = tb_act
+            si bh_init == 0 {
+                bh0 = tb_act
+                bh1 = tb_act
+                bh2 = tb_act
+                bh3 = tb_act
+                bh4 = tb_act
+                bh5 = tb_act
+                bh6 = tb_act
+                bh7 = tb_act
+                bh8 = tb_act
+                bh9 = tb_act
+                bh_init = 1
+            } sino {
+                bh9 = bh8
+                bh8 = bh7
+                bh7 = bh6
+                bh6 = bh5
+                bh5 = bh4
+                bh4 = bh3
+                bh3 = bh2
+                bh2 = bh1
+                bh1 = bh0
+                bh0 = tb_act
+            }
+            pend_bat_dm = (bh0 - bh9) * 2
+        }
+        sea ds_15 = 0
+        si ts_act > 0 {
+            si sh_init == 0 {
+                sh0 = ts_act
+                sh1 = ts_act
+                sh2 = ts_act
+                sh3 = ts_act
+                sh4 = ts_act
+                sh_init = 1
+            } sino {
+                sh4 = sh3
+                sh3 = sh2
+                sh2 = sh1
+                sh1 = sh0
+                sh0 = ts_act
+            }
+            ds_15 = sh0 - sh4
+        }
+
+        si pantalla_off == 1 {
+            term_prev = 0
+            ticks_prev_on = 0
+            ticks_prev_off = 0
+        } sino {
+            si nivel_termico >= 1 {
+                term_prev = 0
+                ticks_prev_on = 0
+                ticks_prev_off = 0
+            } sino {
+                sea db_30 = bh0 - bh9
+                sea disparar_p = 0
+                si tb_act >= 390 {
+                    si db_30 >= 4 { disparar_p = 1 }
+                }
+                si tb_act >= 408 {
+                    si db_30 >= 2 { disparar_p = 1 }
+                }
+                si ts_act >= 700 {
+                    si ds_15 >= 25 { disparar_p = 1 }
+                }
+                si term_prev == 0 {
+                    si disparar_p == 1 {
+                        ticks_prev_on = ticks_prev_on + 1
+                        si ticks_prev_on >= 2 {
+                            term_prev = 1
+                            ticks_prev_on = 0
+                            ticks_prev_off = 0
+                        }
+                    } sino {
+                        ticks_prev_on = 0
+                    }
+                } sino {
+                    sea calmar_p = 0
+                    si disparar_p == 0 {
+                        si db_30 <= 1 {
+                            si tb_act < 405 {
+                                si ts_act < 700 { calmar_p = 1 }
+                            }
+                        }
+                    }
+                    si calmar_p == 1 {
+                        ticks_prev_off = ticks_prev_off + 1
+                        si ticks_prev_off >= 3 {
+                            term_prev = 0
+                            ticks_prev_off = 0
+                        }
+                    } sino {
+                        ticks_prev_off = 0
+                    }
+                }
+            }
+        }
+
+        // Presupuesto dinamico CPU vs GPU (solo activo en Juegos con N0/N1)
+        si cpu_max_mhz <= 0 { cpu_max_mhz = 2600 }
+        sea cp_max_act = 0
+        si longitud(ruta_cpu_p0) > 0 {
+            sea cf0 = leer_entero_simple(ruta_cpu_p0) / 1000
+            si cf0 > cp_max_act { cp_max_act = cf0 }
+        }
+        si longitud(ruta_cpu_p1) > 0 {
+            sea cf1 = leer_entero_simple(ruta_cpu_p1) / 1000
+            si cf1 > cp_max_act { cp_max_act = cf1 }
+        }
+        si longitud(ruta_cpu_p2) > 0 {
+            sea cf2 = leer_entero_simple(ruta_cpu_p2) / 1000
+            si cf2 > cp_max_act { cp_max_act = cf2 }
+        }
+        cpu_pct_ult = (cp_max_act * 100) / cpu_max_mhz
+        si cpu_pct_ult > 100 { cpu_pct_ult = 100 }
+
+        sea puede_rep = 0
+        si soc_efectivo == "juegos" {
+            si pantalla_off == 0 {
+                si nivel_termico <= 1 { puede_rep = 1 }
+            }
+        }
+        si puede_rep == 1 {
+            sea gpu_alta = 0
+            sea gpu_baja = 0
+            si gpu_backend == "ged" {
+                sea r_gl = leer_col_mm(gpu_dir + "/gpu_utilization", 0)
+                sea r_gk = leer_col_mm(gpu_dir + "/current_freqency", 1)
+                si r_gk <= 0 { r_gk = leer_col_mm(gpu_dir + "/current_freqency", 0) }
+                si r_gl >= 75 { gpu_alta = 1 }
+                si r_gl < 45 {
+                    si r_gk < 550000 { gpu_baja = 1 }
+                }
+            }
+            si gpu_backend == "kgsl" {
+                sea r_gl = leer_porcentaje_simple(gpu_dir + "/gpu_busy_percentage")
+                sea r_gf = leer_entero_simple(gpu_dir + "/devfreq/cur_freq")
+                si r_gl >= 75 { gpu_alta = 1 }
+                si gpu_f75 > 0 {
+                    si r_gf >= gpu_f75 { gpu_alta = 1 }
+                }
+                si r_gl < 45 {
+                    si gpu_f50 > 0 {
+                        si r_gf < gpu_f50 { gpu_baja = 1 }
+                    } sino {
+                        gpu_baja = 1
+                    }
+                }
+            }
+            si gpu_backend == "devfreq" {
+                sea r_gf = leer_entero_simple(gpu_dir + "/cur_freq")
+                si gpu_f75 > 0 {
+                    si r_gf >= gpu_f75 { gpu_alta = 1 }
+                }
+                si gpu_f50 > 0 {
+                    si r_gf < gpu_f50 { gpu_baja = 1 }
+                }
+            }
+
+            sea rep_cand = "mix"
+            si gpu_alta == 1 {
+                si cpu_pct_ult > 0 {
+                    si cpu_pct_ult < 65 { rep_cand = "gpu" }
+                }
+            }
+            si cpu_pct_ult >= 78 {
+                si gpu_baja == 1 { rep_cand = "cpu" }
+            }
+
+            si rep_cand == reparto_modo {
+                ticks_rep = 0
+                reparto_pend = reparto_modo
+            } sino {
+                si rep_cand == reparto_pend {
+                    ticks_rep = ticks_rep + 1
+                } sino {
+                    reparto_pend = rep_cand
+                    ticks_rep = 1
+                }
+                si ticks_rep >= 3 {
+                    reparto_modo = rep_cand
+                    ticks_rep = 0
+                }
+            }
+        } sino {
+            reparto_modo = "mix"
+            reparto_pend = "mix"
+            ticks_rep = 0
+        }
+
         // B4. Aplicar perfil efectivo (evita escrituras repetidas en pantalla apagada)
         sea aplicar_ahora = 1
         si pantalla_off == 1 {
@@ -1067,10 +1451,10 @@ mientras 1 == 1 {
         }
         si aplicar_ahora == 1 {
             si cpu_on == 1 {
-                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico)
+                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo)
             }
             si gpu_on == 1 {
-                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico)
+                gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
             }
             si pantalla_off == 1 {
                 si reposo_aplicado == 0 {
@@ -1094,7 +1478,13 @@ mientras 1 == 1 {
         }
         sea q_dram = 0
         si q_mem == 1 {
-            si nivel_termico == 0 { q_dram = 1 }
+            si nivel_termico == 0 {
+                si term_prev == 0 {
+                    q_dram = 1
+                } sino {
+                    si t_bat_ult < 405 { q_dram = 1 }
+                }
+            }
         }
         si q_mem != mem_boost_on {
             intentar {
@@ -1119,18 +1509,35 @@ mientras 1 == 1 {
             }
             mem_boost_on = q_mem
         }
-        si q_dram != dram_boost_on {
+        si dram_f50_num <= 0 { q_dram = 0 }
+        si q_dram == 1 {
             si dram_ok == 1 {
-                intentar {
-                    si q_dram == 1 {
-                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
-                    } sino {
-                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                sea subir_d = 0
+                si dram_boost_on == 0 { subir_d = 1 }
+                si subir_d == 0 {
+                    si dram_f50_num > 0 {
+                        sea d_min_act = leer_entero_simple(dram_dir + "/min_freq")
+                        si d_min_act < dram_f50_num { subir_d = 1 }
                     }
-                } capturar e_dram {
+                }
+                si subir_d == 1 {
+                    intentar {
+                        ok = escribir_archivo(dram_dir + "/min_freq", dram_f50)
+                    } capturar e_dram {
+                    }
                 }
             }
-            dram_boost_on = q_dram
+            dram_boost_on = 1
+        } sino {
+            si dram_boost_on == 1 {
+                si dram_ok == 1 {
+                    intentar {
+                        ok = escribir_archivo(dram_dir + "/min_freq", dram_min_orig)
+                    } capturar e_dram {
+                    }
+                }
+                dram_boost_on = 0
+            }
         }
     }
 
