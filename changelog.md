@@ -1,5 +1,10 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.5.0
+- **ZRAM Lux Reposo (`bin/zram-reposo`):** limpieza automática de apps de usuario (`pm list packages -3`) activas en RAM al apagar la pantalla, desactivada por defecto y sin ampliar el sandbox `pide` del gobernador.
+- **Dos modos y tiempo de gracia (`0–15 min`):** modo **Suave** (`am kill`, conserva notificaciones push) y **Estricto** (`am force-stop`), con cancelación inmediata si vuelves a encender la pantalla antes del tiempo de gracia y opción para respetar audio/música en reproducción.
+- **Lista de denegación (Ignoradas) en WebUI:** protección base mínima (teclado activo + launcher por defecto) y selector con buscador para ignorar tus apps importantes (`reposo_ignorar.txt`), con preservación automática en OTA (`customize.sh` e `instalar-temporal.sh`) y botones **Simular** / **Limpiar ahora**.
+
 ## v2.4.0 (2026-12-25)
 
 ### Gestor de juegos en WebUI y Caja Negra identificada por juego
