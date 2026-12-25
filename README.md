@@ -6,9 +6,12 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 
 ## Capturas de la WebUI
 
-| Pestaña ZRAM | Pestaña CPU / GPU |
-| :---: | :---: | :---: |
-| <img src="assets/webui-zram.jpg" width="260" alt="ZRAM Lux WebUI - Pestaña ZRAM"> | <img src="assets/webui-cpu-gpu.jpg" width="260" alt="ZRAM Lux WebUI - Pestaña CPU y GPU"> | <img src="assets/webui-cronos.jpg" width="260" alt="ZRAM Lux WebUI - Pestaña Cronos y Copiloto IA"> |
+<p align="center">
+  <img src="assets/webui-zram.jpg?v=2.4.0" width="31%" alt="ZRAM Lux WebUI - Pestaña ZRAM" />
+  <img src="assets/webui-cpu-gpu.jpg?v=2.4.0" width="31%" alt="ZRAM Lux WebUI - Pestaña CPU y GPU" />
+  <img src="assets/webui-cronos.jpg?v=2.4.0" width="31%" alt="ZRAM Lux WebUI - Pestaña Cronos y Copiloto IA" />
+</p>
+<p align="center"><sub><b>ZRAM</b> · <b>CPU / GPU</b> · <b>Cronos y Copiloto IA</b></sub></p>
 
 ## Qué incluye (`v2.4.0`)
 
