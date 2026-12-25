@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.0.1-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.0.1-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.1.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.1.0-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.0.1-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.1.0-arm64.zip'"
   exit 1
 fi
 
@@ -46,6 +46,11 @@ detener_servicio() {
       sleep 1
     fi
     rm -f "$DEST/gobernador.pid"
+  fi
+  if [ -f "$DEST/ia_watcher.pid" ]; then
+    IA_PID=$(cat "$DEST/ia_watcher.pid" 2>/dev/null)
+    [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
+    rm -f "$DEST/ia_watcher.pid"
   fi
 }
 
@@ -91,7 +96,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.0.1-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.1.0-arm64.zip'"
   exit 1
 fi
 
@@ -159,6 +164,11 @@ if [ -f "$DEST/gobernador.pid" ]; then
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
   rm -f "$DEST/gobernador.pid"
 fi
+if [ -f "$DEST/ia_watcher.pid" ]; then
+  IA_PID=$(cat "$DEST/ia_watcher.pid" 2>/dev/null)
+  [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
+  rm -f "$DEST/ia_watcher.pid"
+fi
 if [ -r /dev/.zram_lux_mem_stock ]; then
   . /dev/.zram_lux_mem_stock
   [ -n "$dram_dir" ] && [ -n "$dram_min_orig" ] && [ -w "$dram_dir/min_freq" ] && echo "$dram_min_orig" > "$dram_dir/min_freq" 2>/dev/null
@@ -202,7 +212,7 @@ fi
 echo ""
 cat << 'CRONEOF' > /data/local/tmp/zram-lux-cronos.sh
 #!/system/bin/sh
-exec /data/adb/modules/zram_lux/bin/zram-cronos "$@"
+exec /data/adb/modules/zram_lux/bin/zram-cronos zram-ia "$@"
 CRONEOF
 chmod 0755 /data/local/tmp/zram-lux-cronos.sh
 echo "Atajos disponibles:"

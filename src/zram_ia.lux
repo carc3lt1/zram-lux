@@ -1,0 +1,212 @@
+pide consola
+pide archivos "/data/adb/modules/zram_lux"
+pide red "generativelanguage.googleapis.com"
+
+fijo DIR = "/data/adb/modules/zram_lux"
+
+sea api_key = ""
+intentar {
+    api_key = recortar(leer_archivo(DIR + "/ia.key"))
+} capturar e_k {
+}
+
+si longitud(api_key) == 0 {
+    muestra "ERR|sin_clave|Falta configurar API Key de Gemini"
+} sino {
+    sea modelo = "gemini-3.5-flash-lite"
+    intentar {
+        sea m_txt = recortar(leer_archivo(DIR + "/ia_modelo.txt"))
+        si longitud(m_txt) > 0 {
+            modelo = m_txt
+        }
+    } capturar e_m {
+    }
+
+    sea ctx = ""
+    intentar {
+        ctx = leer_archivo(DIR + "/ia_ctx.json")
+    } capturar e_c {
+    }
+
+    sea ram_mb = 8192
+    sea pico_bat = 395
+    sea pend_dm = 4
+    sea gpu_prom = 60
+    sea cpu_prom = 55
+    sea ult_nota = 85
+    sea ult_soc = 700
+    sea ult_dur = 0
+    sea cur_ucl = 25
+    sea cur_prev = 395
+    sea cur_rep = 80
+    sea cur_zidx = 1
+
+    intentar {
+        sea v = json_ruta(ctx, "ram_mb")
+        si longitud(v) > 0 { ram_mb = a_entero(v) }
+    } capturar e1 {}
+    intentar {
+        sea v = json_ruta(ctx, "pico_bat")
+        si longitud(v) > 0 { pico_bat = a_entero(v) }
+    } capturar e2 {}
+    intentar {
+        sea v = json_ruta(ctx, "pend_dm")
+        si longitud(v) > 0 { pend_dm = a_entero(v) }
+    } capturar e3 {}
+    intentar {
+        sea v = json_ruta(ctx, "gpu_prom")
+        si longitud(v) > 0 { gpu_prom = a_entero(v) }
+    } capturar e4 {}
+    intentar {
+        sea v = json_ruta(ctx, "cpu_prom")
+        si longitud(v) > 0 { cpu_prom = a_entero(v) }
+    } capturar e5 {}
+    intentar {
+        sea v = json_ruta(ctx, "ult_nota")
+        si longitud(v) > 0 { ult_nota = a_entero(v) }
+    } capturar e6 {}
+    intentar {
+        sea v = json_ruta(ctx, "ult_soc")
+        si longitud(v) > 0 { ult_soc = a_entero(v) }
+    } capturar e7 {}
+    intentar {
+        sea v = json_ruta(ctx, "ult_dur")
+        si longitud(v) > 0 { ult_dur = a_entero(v) }
+    } capturar e8 {}
+    intentar {
+        sea v = json_ruta(ctx, "cur_ucl")
+        si longitud(v) > 0 { cur_ucl = a_entero(v) }
+    } capturar e9 {}
+    intentar {
+        sea v = json_ruta(ctx, "cur_prev")
+        si longitud(v) > 0 { cur_prev = a_entero(v) }
+    } capturar e10 {}
+    intentar {
+        sea v = json_ruta(ctx, "cur_rep")
+        si longitud(v) > 0 { cur_rep = a_entero(v) }
+    } capturar e11 {}
+    intentar {
+        sea v = json_ruta(ctx, "cur_zidx")
+        si longitud(v) > 0 { cur_zidx = a_entero(v) }
+    } capturar e12 {}
+
+    si ram_mb <= 0 { ram_mb = 8192 }
+    si pend_dm < 0 { pend_dm = 0 }
+
+    // Convertir decimas a grados reales con decimal para el prompt
+    sea bat_e = pico_bat / 10
+    sea bat_d = pico_bat - (bat_e * 10)
+    si bat_d < 0 { bat_d = 0 }
+    sea soc_e = ult_soc / 10
+    sea soc_d = ult_soc - (soc_e * 10)
+    si soc_d < 0 { soc_d = 0 }
+    sea pend_e = pend_dm / 10
+    sea pend_d = pend_dm - (pend_e * 10)
+    si pend_d < 0 { pend_d = 0 }
+    sea cprev_e = cur_prev / 10
+    sea cprev_d = cur_prev - (cprev_e * 10)
+    si cprev_d < 0 { cprev_d = 0 }
+
+    sea bat_txt = a_texto(bat_e) + "." + a_texto(bat_d) + "C"
+    sea soc_txt = a_texto(soc_e) + "." + a_texto(soc_d) + "C"
+    sea pend_txt = a_texto(pend_e) + "." + a_texto(pend_d) + "C/min"
+    sea cprev_txt = a_texto(cprev_e) + "." + a_texto(cprev_d) + "C"
+
+    sea url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent"
+
+    sea prompt = "Optimizador termico Android ZRAM Lux. Ultima partida: RAM=" + a_texto(ram_mb) + "MiB, bateria_pico=" + bat_txt + ", SoC_pico=" + soc_txt + ", pendiente=" + pend_txt + ", GPU=" + a_texto(gpu_prom) + "%, CPU=" + a_texto(cpu_prom) + "%, dur=" + a_texto(ult_dur) + "s, nota=" + a_texto(ult_nota) + "/100. Perfil activo: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%, zram=" + a_texto(cur_zidx) + ". Reglas fisicas: para enfriar y reducir N2 DEBES BAJAR uclamp_min, prev_bat_d y techo_rep (nunca subirlos con calor alto o nota<70); si RAM>=10240 no uses zram_idx 2. Responde SOLO JSON plano: diagnostico (es, <=105 chars, usa grados reales como " + soc_txt + ", sin comillas/saltos), uclamp_min (20..35), prev_bat_d (decimas C, ej 385=38.5C, rango 380..405), techo_rep (75..90), zram_idx (0=suave,1=equilibrado,2=agresivo)."
+
+    sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.15,\"maxOutputTokens\":160,\"responseMimeType\":\"application/json\"}}"
+
+    sea cabeceras = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key
+    }
+
+    sea resp = http_peticion("POST", url, cabeceras, cuerpo, 15000)
+
+    si resp["estado"] != "200" {
+        sea err_msg = ""
+        intentar {
+            err_msg = json_ruta(resp["cuerpo"], "error.message")
+        } capturar e_em {}
+        si longitud(err_msg) == 0 {
+            err_msg = resp["error"]
+        }
+        si longitud(err_msg) == 0 {
+            err_msg = "Fallo HTTP " + resp["estado"]
+        }
+        muestra "ERR|http_" + resp["estado"] + "|" + err_msg
+    } sino {
+        sea bruto = resp["cuerpo"]
+        sea texto_ia = json_ruta(bruto, "candidates.0.content.parts.0.text")
+        si longitud(texto_ia) == 0 {
+            texto_ia = json_ruta(bruto, "candidates[0].content.parts[0].text")
+        }
+
+        si longitud(texto_ia) == 0 {
+            muestra "ERR|respuesta_vacia|Gemini no devolvio contenido util"
+        } sino {
+            sea diag = "Perfil ajustado con Gemini"
+            sea ucl = cur_ucl
+            sea prev = cur_prev
+            sea rep = cur_rep
+            sea zidx = cur_zidx
+
+            intentar {
+                sea d_raw = recortar(json_ruta(texto_ia, "diagnostico"))
+                si longitud(d_raw) > 0 { diag = d_raw }
+            } capturar e_d {}
+            intentar {
+                sea v = json_ruta(texto_ia, "uclamp_min")
+                si longitud(v) > 0 { ucl = a_entero(v) }
+            } capturar e_u {}
+            intentar {
+                sea v = json_ruta(texto_ia, "prev_bat_d")
+                si longitud(v) > 0 { prev = a_entero(v) }
+            } capturar e_p {}
+            intentar {
+                sea v = json_ruta(texto_ia, "techo_rep")
+                si longitud(v) > 0 { rep = a_entero(v) }
+            } capturar e_r {}
+            intentar {
+                sea v = json_ruta(texto_ia, "zram_idx")
+                si longitud(v) > 0 { zidx = a_entero(v) }
+            } capturar e_z {}
+
+            // Reglas duras de seguridad (la IA propone, WASM acota)
+            si ucl < 20 { ucl = 20 }
+            si ucl > 35 { ucl = 35 }
+            si prev < 380 { prev = 380 }
+            si prev > 405 { prev = 405 }
+            si pend_dm >= 8 && prev > 395 { prev = 395 }
+            si rep < 75 { rep = 75 }
+            si rep > 90 { rep = 90 }
+            si zidx < 0 || zidx > 2 { zidx = 1 }
+            si ram_mb >= 10240 && zidx > 1 { zidx = 1 }
+            si ram_mb <= 6144 && zidx < 1 { zidx = 1 }
+
+            // Candado de enfriamiento real: con estres termico o nota baja, nunca empeorar techo termico
+            si ult_nota < 65 || ult_soc >= 850 || pico_bat >= 420 {
+                si ucl > 25 { ucl = 25 }
+                si prev > 390 { prev = 390 }
+                si rep > 80 { rep = 80 }
+            }
+
+            sea u_idx = (ucl - 20) / 5
+            sea p_idx = (prev - 385) / 5
+            si p_idx < 0 { p_idx = 0 }
+            si p_idx > 3 { p_idx = 3 }
+            sea r_idx = (rep - 75) / 5
+            si r_idx < 0 { r_idx = 0 }
+            si r_idx > 3 { r_idx = 3 }
+            sea calor_proj = pico_bat + (pend_dm / 2) + (u_idx * 4) + (r_idx * 3) + (p_idx * 5) - 8
+
+            intentar {
+                sea _w = escribir_archivo(DIR + "/ia_diagnostico.txt", diag + "\n")
+            } capturar e_w {}
+
+            muestra "OK|" + a_texto(ucl) + "|" + a_texto(prev) + "|" + a_texto(rep) + "|" + a_texto(zidx) + "|" + a_texto(calor_proj) + "|" + modelo + "|" + diag
+        }
+    }
+}

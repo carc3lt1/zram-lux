@@ -91,7 +91,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.0.1</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.1.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -265,8 +265,11 @@
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <div class="card-t" style="margin:0">Caja Negra · Últimas Partidas</div>
-          <div class="pill" id="dbPill">SQLite</div>
+          <div class="card-t" style="margin:0">Caja Negra · Últimas 5 Partidas</div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <div class="pill" id="dbPill">SQLite</div>
+            <button type="button" id="btnLimpiarHist" onclick="limpiarHistorial()" style="padding:4px 10px;border-radius:999px;border:1px solid #4c2b2b;background:#261313;color:#fca5a5;font-size:11px;font-weight:600;cursor:pointer">Borrar</button>
+          </div>
         </div>
         <div id="listaSesiones">
           <div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 2 min) se guarda automáticamente.</div>
@@ -274,9 +277,33 @@
         <div class="stat-s" style="margin-top:8px">Barra térmica: <span style="color:#22c55e">■ N0</span> · <span style="color:#38bdf8">■ Predictivo</span> · <span style="color:#f59e0b">■ N1</span> · <span style="color:#ef4444">■ N2</span></div>
       </div>
 
+      <div class="card" id="cardGemini">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div>
+            <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;font-weight:700">Copiloto Gemini (Opcional)</div>
+            <div id="iaDiagTxt" style="font-size:12px;color:#cbd5e1;margin-top:4px;line-height:1.4">Sin API Key: el módulo opera 100% offline.</div>
+          </div>
+          <span class="pill" id="iaEstadoPill">OFFLINE</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <input id="iaKeyInput" type="password" placeholder="API Key gratuita (AIza...)" style="flex:1;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid #2a3444;background:#0f141c;color:#eef;font-size:13px">
+          <button type="button" onclick="guardarClaveIA()" style="padding:9px 12px;border-radius:10px;border:1px solid #2b4c3f;background:#13261f;color:#6ee7b7;font-weight:600">Guardar</button>
+          <button type="button" onclick="borrarClaveIA()" style="padding:9px 12px;border-radius:10px;border:1px solid #4c2b2b;background:#261313;color:#fca5a5;font-weight:600">Borrar</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <input id="iaModeloInput" type="text" value="gemini-3.5-flash-lite" style="flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid #2a3444;background:#0f141c;color:#cbd5e1;font-size:12px">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#cbd5e1;white-space:nowrap">
+            <input type="checkbox" id="iaAutoChk" onchange="toggleAutoIA()" style="width:18px;height:18px;accent-color:#3b82f6;cursor:pointer"> Auto (&lt;70)
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button type="button" id="btnIA" onclick="optimizarConIA()" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid #2563eb;background:#172554;color:#93c5fd;font-weight:600">Optimizar con Gemini</button>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <div class="card-t" style="margin:0">Transparencia Sandbox (pide)</div>
+<div class="card-t" style="margin:0">Transparencia Sandbox (pide)</div>
           <div class="pill ok">Auditado</div>
         </div>
         <div class="cap-list">
@@ -334,6 +361,7 @@
       document.getElementById('panelZram').classList.toggle('show', t === 'zram');
       document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
       document.getElementById('panelCronos').classList.toggle('show', t === 'cronos');
+      if (t === 'cronos') { setTimeout(cargarEstadoIA, 60); }
       if (t === 'cronos' && (histCargadoSesN === -1 || (ultSesN >= 0 && histCargadoSesN !== ultSesN))) setTimeout(() => cargarHistorial(false), 120);
     }
 
@@ -479,7 +507,7 @@
         if (d.cronos_ok) {
           crPill.textContent = 'Calibrado';
           crPill.className = 'pill ok';
-          crMeta.textContent = d.cronos_univ + ' universos · ' + d.cronos_colap + ' colapsados · pts ' + d.cronos_pts + ' (' + (d.cronos_origen || 'manual') + ')';
+          crMeta.textContent = (String(d.cronos_origen || '').startsWith('gemini') ? ('Calibrado por Gemini · ' + d.cronos_origen) : (d.cronos_univ + ' universos · ' + d.cronos_colap + ' colapsados · pts ' + d.cronos_pts + ' (' + (d.cronos_origen || 'manual') + ')'));
         } else {
           crPill.textContent = 'Stock';
           crPill.className = 'pill';
@@ -645,6 +673,151 @@
 
     enviar('estado', '', true);
     setInterval(() => enviar('estado', '', true), 6000);
+  
+    const IA_BIN = '/data/adb/modules/zram_lux/bin/zram-ia';
+    let iaEstadoCargado = false;
+
+    function escSh(v) {
+      return "'" + String(v).replace(/'/g, "'\\''") + "'";
+    }
+
+    async function cargarEstadoIA() {
+      const chk0 = document.getElementById('iaAutoChk');
+      try {
+        const cached = localStorage.getItem('zram_ia_auto');
+        if (chk0 && cached !== null) chk0.checked = (cached === '1');
+      } catch (_) {}
+      try {
+        const out = await ksuExec('sh ' + IA_BIN + ' --estado');
+        const idx = out.indexOf('{');
+        if (idx < 0) return;
+        const j = JSON.parse(out.slice(idx));
+        const pill = document.getElementById('iaEstadoPill');
+        const diag = document.getElementById('iaDiagTxt');
+        const mod = document.getElementById('iaModeloInput');
+        const chk = document.getElementById('iaAutoChk');
+        if (mod && j.ia_modelo) mod.value = j.ia_modelo;
+        if (chk && typeof j.ia_auto !== 'undefined') {
+          chk.checked = !!j.ia_auto;
+          try { localStorage.setItem('zram_ia_auto', j.ia_auto ? '1' : '0'); } catch (_) {}
+        }
+        if (pill) {
+          pill.textContent = j.ia_key_ok ? 'LISTO' : 'OFFLINE';
+          pill.className = 'pill ' + (j.ia_key_ok ? 'ok' : '');
+        }
+        if (diag) {
+          diag.textContent = j.ia_diag || (j.ia_key_ok ? 'API Key activa. Pulsa Optimizar con Gemini.' : 'Sin API Key: el módulo opera 100% offline.');
+        }
+      } catch (_) {}
+    }
+
+    async function guardarClaveIA() {
+      const inp = document.getElementById('iaKeyInput');
+      const val = (inp ? inp.value : '').trim();
+      if (!val) { toast('Pega una API Key'); return; }
+      await ejecutarEnCola(async () => {
+        try {
+          const out = await ksuExec('sh ' + IA_BIN + ' --clave ' + escSh(val));
+          const j = JSON.parse(out.slice(out.indexOf('{')));
+          if (!j.ok) { toast(j.error || 'Error guardando clave'); return; }
+          if (inp) inp.value = '';
+          toast('Clave guardada (0600)');
+          await cargarEstadoIA();
+        } catch (e) {
+          toast(e.message || 'Error guardando clave');
+        }
+      }, false, true);
+    }
+
+    async function borrarClaveIA() {
+      await ejecutarEnCola(async () => {
+        try {
+          await ksuExec('sh ' + IA_BIN + ' --borrar-clave');
+          toast('Clave eliminada');
+          await cargarEstadoIA();
+        } catch (e) {
+          toast(e.message || 'Error borrando clave');
+        }
+      }, false, true);
+    }
+
+    async function toggleAutoIA() {
+      const chk = document.getElementById('iaAutoChk');
+      const on = (chk && chk.checked) ? '1' : '0';
+      try { localStorage.setItem('zram_ia_auto', on); } catch (_) {}
+      try {
+        const out = await ksuExec('sh ' + IA_BIN + ' --auto ' + on);
+        const idx = out.indexOf('{');
+        const j = idx >= 0 ? JSON.parse(out.slice(idx)) : { ok: false };
+        if (!j.ok) throw new Error(j.error || 'Error cambiando Auto-IA');
+        if (chk) chk.checked = !!j.ia_auto;
+        toast(j.ia_auto ? 'Auto-IA activado (cooldown 30m)' : 'Auto-IA desactivado');
+      } catch (e) {
+        if (chk) chk.checked = (on !== '1');
+        try { localStorage.setItem('zram_ia_auto', on === '1' ? '0' : '1'); } catch (_) {}
+        toast(e.message || 'Error cambiando Auto-IA');
+      }
+    }
+
+    async function optimizarConIA() {
+      await ejecutarEnCola(async () => {
+        const btn = document.getElementById('btnIA');
+        if (btn) { btn.disabled = true; btn.textContent = 'Consultando Gemini...'; }
+        try {
+          const mod = (document.getElementById('iaModeloInput')?.value || 'gemini-3.5-flash-lite').trim();
+          await ksuExec('sh ' + IA_BIN + ' --modelo ' + escSh(mod));
+          const out = await ksuExec('sh ' + IA_BIN + ' manual');
+          const j = JSON.parse(out.slice(out.indexOf('{')));
+          if (!j.ok) { toast(j.detalle || j.error || 'Error Gemini'); return; }
+          pintar(j);
+          const diag = document.getElementById('iaDiagTxt');
+          if (diag && j.ia_diag) diag.textContent = j.ia_diag;
+          toast('Gemini calibró el perfil');
+        } catch (e) {
+          toast(e.message || 'Error consultando Gemini');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Optimizar con Gemini'; }
+        }
+      }, false, true);
+    }
+
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && tabActual === 'cronos') cargarEstadoIA(); });
+  
+    let confirmarLimpiarTs = 0;
+    async function limpiarHistorial() {
+      const btn = document.getElementById('btnLimpiarHist');
+      const ahora = Date.now();
+      if (ahora - confirmarLimpiarTs > 4000) {
+        confirmarLimpiarTs = ahora;
+        if (btn) btn.textContent = '¿Seguro?';
+        toast('Toca de nuevo para borrar métricas');
+        setTimeout(() => {
+          if (Date.now() - confirmarLimpiarTs >= 3900 && btn) btn.textContent = 'Borrar';
+        }, 4100);
+        return;
+      }
+      confirmarLimpiarTs = 0;
+      await ejecutarEnCola(async () => {
+        if (btn) { btn.disabled = true; btn.textContent = '...'; }
+        try {
+          const out = await ksuExec('sh /data/adb/modules/zram_lux/bin/zram-ctl limpiar_historial');
+          const idx = out.indexOf('{');
+          const j = idx >= 0 ? JSON.parse(out.slice(idx)) : { ok: false };
+          if (!j.ok) { toast(j.error || 'Error borrando métricas'); return; }
+          if (typeof histCargadoSesN !== 'undefined') histCargadoSesN = 0;
+          const lst = document.getElementById('listaSesiones');
+          if (lst) lst.innerHTML = '<div class="p-desc" style="margin-top:8px">Aún no hay partidas registradas. Al salir de Juegos (≥ 2 min) se guarda automáticamente.</div>';
+          const pill = document.getElementById('dbPill');
+          if (pill) pill.textContent = '0 ses.';
+          toast('Métricas borradas');
+        } catch (e) {
+          toast(e.message || 'Error borrando métricas');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Borrar'; }
+        }
+      }, false, true);
+    }
+
   </script>
 </body>
 </html>

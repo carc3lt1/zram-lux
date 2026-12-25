@@ -1,7 +1,7 @@
 #!/system/bin/sh
 
 _ZDIR="${0%/*}"
-chmod 0755 "$_ZDIR/bin/lux" "$_ZDIR/bin/zram-ctl" "$_ZDIR/bin/zram-cronos" 2>/dev/null
+chmod 0755 "$_ZDIR/bin/lux" "$_ZDIR/bin/zram-ctl" "$_ZDIR/bin/zram-cronos" "$_ZDIR/bin/zram-ia" 2>/dev/null
 chmod 0644 "$_ZDIR/webroot/index.html" 2>/dev/null
 export PATH=/system/bin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH
 
@@ -519,3 +519,32 @@ iniciar_gobernador() {
 }
 
 iniciar_gobernador
+
+iniciar_vigilante_ia() {
+  local wp="$MOD/ia_watcher.pid"
+  if [ -f "$wp" ]; then
+    local oldp
+    read -r oldp < "$wp"
+    [ -n "$oldp" ] && kill "$oldp" 2>/dev/null
+  fi
+  (
+    while [ -d "$MOD" ]; do
+      if [ -s "$MOD/ia.key" ] && [ -s "$MOD/ia_auto.txt" ]; then
+        IFS= read -r _ia_on < "$MOD/ia_auto.txt"
+        case "$_ia_on" in
+          1*)
+            if [ -f "$MOD/ia_pendiente.flag" ] && [ -f "$MOD/bin/zram-ia" ]; then
+              sh "$MOD/bin/zram-ia" auto >/dev/null 2>&1 || true
+            fi
+            sleep 60
+            continue
+            ;;
+        esac
+      fi
+      sleep 180
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  echo "$!" > "$wp"
+}
+
+iniciar_vigilante_ia

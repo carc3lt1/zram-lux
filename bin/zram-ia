@@ -1,0 +1,350 @@
+#!/system/bin/sh
+# Copiloto IA opcional (Gemini API) para ZRAM Lux v2.1.0 — cuota protegida y costo minimo
+
+MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+LUX="$MOD/bin/lux"
+CTL="$MOD/bin/zram-ctl"
+CRONOS="$MOD/bin/zram-cronos"
+KEY_FILE="$MOD/ia.key"
+MOD_FILE="$MOD/ia_modelo.txt"
+AUTO_FILE="$MOD/ia_auto.txt"
+DIAG_FILE="$MOD/ia_diagnostico.txt"
+CTX_FILE="$MOD/ia_ctx.json"
+FLAG_FILE="$MOD/ia_pendiente.flag"
+COOL_FILE="$MOD/.ia_ultimo_ts"
+DIA_FILE="$MOD/.ia_dia_cnt"
+FIRMA_FILE="$MOD/.ia_ult_firma"
+
+DEF_MODELO="gemini-3.5-flash-lite"
+COOLDOWN_S=2700
+MAX_AUTO_DIA=4
+
+limpiar_json() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/["\\]//g; s/  */ /g'
+}
+
+leer_modelo() {
+  if [ -s "$MOD_FILE" ]; then
+    IFS= read -r m < "$MOD_FILE"
+    m=$(printf '%s' "$m" | sed 's/[^a-zA-Z0-9._-]//g')
+    [ -n "$m" ] && printf '%s' "$m" && return
+  fi
+  printf '%s' "$DEF_MODELO"
+}
+
+leer_auto() {
+  if [ -s "$AUTO_FILE" ]; then
+    IFS= read -r _a < "$AUTO_FILE"
+    case "$_a" in 1*) printf '1'; return ;; esac
+  fi
+  printf '0'
+}
+
+leer_hoy_cnt() {
+  HOY=$(date +%Y%m%d 2>/dev/null || echo "00000000")
+  if [ -s "$DIA_FILE" ]; then
+    IFS=' ' read -r d_f c_f < "$DIA_FILE"
+    if [ "$d_f" = "$HOY" ] && [ -n "$c_f" ]; then
+      printf '%s' "$c_f"
+      return
+    fi
+  fi
+  printf '0'
+}
+
+sumar_hoy_cnt() {
+  HOY=$(date +%Y%m%d 2>/dev/null || echo "00000000")
+  CNT=$(leer_hoy_cnt)
+  printf '%s %s\n' "$HOY" "$((CNT + 1))" > "$DIA_FILE"
+}
+
+tiene_red() {
+  ip route get 1.1.1.1 >/dev/null 2>&1 && return 0
+  grep -qE '^[^[:space:]]+[[:space:]]+00000000[[:space:]]' /proc/net/route 2>/dev/null && return 0
+  return 1
+}
+
+bateria_critica() {
+  CAP=""
+  ST=""
+  [ -r /sys/class/power_supply/battery/capacity ] && IFS= read -r CAP < /sys/class/power_supply/battery/capacity
+  [ -r /sys/class/power_supply/battery/status ] && IFS= read -r ST < /sys/class/power_supply/battery/status
+  case "$CAP" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$CAP" -lt 15 ] && [ "$ST" = "Discharging" ]; then
+    return 0
+  fi
+  return 1
+}
+
+respaldo_cronos() {
+  if [ -f "$CRONOS" ]; then
+    sh "$CRONOS" >/dev/null 2>&1 || true
+  fi
+}
+
+case "${1:-manual}" in
+  --clave)
+    shift
+    KEY_VAL=$(printf '%s' "$*" | tr -d '\r\n ')
+    if [ -z "$KEY_VAL" ]; then
+      printf '{"ok":false,"error":"clave_vacia"}\n'
+      exit 1
+    fi
+    KEY_LEN=${#KEY_VAL}
+    case "$KEY_VAL" in
+      *[!a-zA-Z0-9._-]*)
+        printf '{"ok":false,"error":"clave_invalida"}\n'
+        exit 1
+        ;;
+    esac
+    if [ "$KEY_LEN" -lt 20 ] || [ "$KEY_LEN" -gt 128 ]; then
+      printf '{"ok":false,"error":"clave_invalida"}\n'
+      exit 1
+    fi
+    printf '%s' "$KEY_VAL" > "$KEY_FILE"
+    chmod 0600 "$KEY_FILE"
+    printf '{"ok":true,"ia_key_ok":1,"ia_modelo":"%s"}\n' "$(limpiar_json "$(leer_modelo)")"
+    exit 0
+    ;;
+  --borrar-clave)
+    rm -f "$KEY_FILE" "$DIAG_FILE" "$CTX_FILE" "$FLAG_FILE" "$FIRMA_FILE"
+    printf '{"ok":true,"ia_key_ok":0,"ia_auto":%s,"ia_modelo":"%s","ia_diag":""}\n' "$(leer_auto)" "$(limpiar_json "$(leer_modelo)")"
+    exit 0
+    ;;
+  --modelo)
+    shift
+    M_VAL=$(printf '%s' "$1" | tr -d '\r\n ' | sed 's/[^a-zA-Z0-9._-]//g')
+    [ -z "$M_VAL" ] && M_VAL="$DEF_MODELO"
+    printf '%s\n' "$M_VAL" > "$MOD_FILE"
+    chmod 0644 "$MOD_FILE"
+    printf '{"ok":true,"ia_modelo":"%s"}\n' "$M_VAL"
+    exit 0
+    ;;
+  --auto)
+    shift
+    A_VAL="0"
+    [ "$1" = "1" ] && A_VAL="1"
+    printf '%s\n' "$A_VAL" > "$AUTO_FILE"
+    chmod 0644 "$AUTO_FILE"
+    printf '{"ok":true,"ia_auto":%s}\n' "$A_VAL"
+    exit 0
+    ;;
+  --estado)
+    K_OK=0
+    [ -s "$KEY_FILE" ] && K_OK=1
+    A_ON=$(leer_auto)
+    HOY_CNT=$(leer_hoy_cnt)
+    DIAG=""
+    [ -s "$DIAG_FILE" ] && DIAG=$(limpiar_json "$(head -n 1 "$DIAG_FILE")")
+    printf '{"ok":true,"ia_key_ok":%s,"ia_auto":%s,"ia_hoy":%s,"ia_max_dia":%s,"ia_modelo":"%s","ia_diag":"%s"}\n' \
+      "$K_OK" "$A_ON" "$HOY_CNT" "$MAX_AUTO_DIA" "$(limpiar_json "$(leer_modelo)")" "$DIAG"
+    exit 0
+    ;;
+esac
+
+if [ ! -s "$KEY_FILE" ]; then
+  rm -f "$FLAG_FILE"
+  printf '{"ok":false,"error":"falta_api_key"}\n'
+  exit 1
+fi
+
+MODO_PROBAR=0
+ES_AUTO=0
+ORIGEN="gemini"
+RAM_MB=8192
+PICO_BAT=395
+PEND_DM=4
+GPU_PROM=60
+CPU_PROM=55
+ULT_NOTA=85
+ULT_SOC=700
+ULT_DUR=0
+CUR_UCL=25
+CUR_PREV=395
+CUR_REP=80
+CUR_ZIDX=1
+
+if [ "${1:-}" = "--probar" ]; then
+  MODO_PROBAR=1
+  RAM_MB="${2:-11351}"
+  PICO_BAT="${3:-425}"
+  PEND_DM="${4:-12}"
+  GPU_PROM="${5:-72}"
+  CPU_PROM="${6:-65}"
+  ULT_NOTA="${7:-48}"
+  ULT_SOC="${8:-840}"
+  ULT_DUR="${9:-210}"
+else
+  [ "${1:-}" = "auto" ] && ES_AUTO=1
+  [ -n "${1:-}" ] && ORIGEN="gemini_${1}"
+
+  # Guardias ultra-rapidas para modo automatico (0 WASM, 0 red si no aplica)
+  if [ "$ES_AUTO" -eq 1 ]; then
+    NOW_S=$(date +%s 2>/dev/null || echo 0)
+    LAST_S=0
+    [ -s "$COOL_FILE" ] && IFS= read -r LAST_S < "$COOL_FILE"
+    if [ $((NOW_S - LAST_S)) -lt "$COOLDOWN_S" ]; then
+      rm -f "$FLAG_FILE"
+      printf '{"ok":true,"omitido":"cooldown"}\n'
+      exit 0
+    fi
+    if [ "$(leer_hoy_cnt)" -ge "$MAX_AUTO_DIA" ]; then
+      rm -f "$FLAG_FILE"
+      printf '{"ok":true,"omitido":"tope_diario"}\n'
+      exit 0
+    fi
+    if bateria_critica; then
+      rm -f "$FLAG_FILE"
+      printf '{"ok":true,"omitido":"bateria_baja"}\n'
+      exit 0
+    fi
+  fi
+
+  # Leer estado actual (detecta si estas jugando + perfil activo para ajuste diferencial)
+  EST_JSON=$("$CTL" estado 2>/dev/null || true)
+  if [ "$ES_AUTO" -eq 1 ] && printf '%s' "$EST_JSON" | grep -q '"soc_efectivo":"juegos"'; then
+    # No borrar FLAG_FILE: diferir hasta que salgas del juego
+    printf '{"ok":true,"diferido":"en_juego"}\n'
+    exit 0
+  fi
+
+  if [ -n "$EST_JSON" ]; then
+    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_uclamp": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_UCL="$v"
+    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_prev_bat": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_PREV="$v"
+    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_techo_rep": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_REP="$v"
+    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_zram_idx": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_ZIDX="$v"
+  fi
+
+  if [ "$ES_AUTO" -eq 1 ] && ! tiene_red; then
+    rm -f "$FLAG_FILE"
+    respaldo_cronos
+    printf '{"ok":true,"respaldo":"cronos_offline"}\n'
+    exit 0
+  fi
+
+  if [ -s "$MOD/huella.txt" ]; then
+    OLD_IFS="$IFS"
+    IFS=','
+    read -r r_ram r_bat r_pend r_gpu r_cpu < "$MOD/huella.txt"
+    IFS="$OLD_IFS"
+    [ -n "$r_ram" ] && RAM_MB="$r_ram"
+    [ -n "$r_bat" ] && PICO_BAT="$r_bat"
+    [ -n "$r_pend" ] && PEND_DM="$r_pend"
+    [ -n "$r_gpu" ] && GPU_PROM="$r_gpu"
+    [ -n "$r_cpu" ] && CPU_PROM="$r_cpu"
+  fi
+
+  H_JSON=$("$CTL" historial 2>/dev/null || true)
+  PRIM_SES=$(printf '%s' "$H_JSON" | tr '{' '\n' | grep '"dur_s"' | head -n 1)
+  if [ -n "$PRIM_SES" ]; then
+    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"dur_s": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_DUR="$v"
+    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"pico_soc_d": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_SOC="$v"
+    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"pico_bat_d": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && PICO_BAT="$v"
+    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"nota": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_NOTA="$v"
+  fi
+
+  # Anti-duplicado en modo auto: si la telemetria cuantizada + perfil no cambiaron, ahorrar cuota
+  FIRMA="$((PICO_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_UCL}_${CUR_PREV}_${CUR_REP}_${CUR_ZIDX}"
+  if [ "$ES_AUTO" -eq 1 ]; then
+    ULT_FIRMA=""
+    [ -s "$FIRMA_FILE" ] && IFS= read -r ULT_FIRMA < "$FIRMA_FILE"
+    if [ "$FIRMA" = "$ULT_FIRMA" ]; then
+      rm -f "$FLAG_FILE"
+      printf '{"ok":true,"omitido":"sin_cambios"}\n'
+      exit 0
+    fi
+    rm -f "$FLAG_FILE"
+    date +%s > "$COOL_FILE" 2>/dev/null || true
+  fi
+fi
+
+printf '{"ram_mb":%s,"pico_bat":%s,"pend_dm":%s,"gpu_prom":%s,"cpu_prom":%s,"ult_nota":%s,"ult_soc":%s,"ult_dur":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s}\n' \
+  "$RAM_MB" "$PICO_BAT" "$PEND_DM" "$GPU_PROM" "$CPU_PROM" "$ULT_NOTA" "$ULT_SOC" "$ULT_DUR" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" > "$CTX_FILE"
+
+MAX_INT=3
+[ "$ES_AUTO" -eq 1 ] && MAX_INT=2
+
+INTENTO=1
+SAL=""
+while [ "$INTENTO" -le "$MAX_INT" ]; do
+  SAL=$("$LUX" ejecutar "$MOD/zram_ia.wasm" 2>/dev/null | tail -n 1)
+  case "$SAL" in
+    ERR\|http_503\|*|ERR\|http_429\|*|ERR\|http_500\|*)
+      [ "$INTENTO" -lt "$MAX_INT" ] && sleep $((INTENTO * 2))
+      INTENTO=$((INTENTO + 1))
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+rm -f "$CTX_FILE"
+
+case "$SAL" in
+  OK\|*)
+    OLD_IFS="$IFS"
+    IFS='|'
+    set -- $SAL
+    IFS="$OLD_IFS"
+    UCL="$2"
+    PREV="$3"
+    REP="$4"
+    ZIDX="$5"
+    CPROJ="$6"
+    MODELO_USADO=$(limpiar_json "$7")
+    DIAG=$(limpiar_json "$8")
+    printf '%s\n' "$DIAG" > "$DIAG_FILE"
+    chmod 0644 "$DIAG_FILE"
+
+    if [ "$MODO_PROBAR" -eq 1 ]; then
+      printf '{"ok":true,"modo":"probar","ia_modelo":"%s","ia_diag":"%s","uclamp_min":%s,"prev_bat_d":%s,"techo_rep":%s,"zram_idx":%s,"calor_proj":%s}\n' \
+        "$MODELO_USADO" "$DIAG" "$UCL" "$PREV" "$REP" "$ZIDX" "$CPROJ"
+      exit 0
+    fi
+
+    if [ "$ES_AUTO" -eq 1 ]; then
+      sumar_hoy_cnt
+      printf '%s\n' "$FIRMA" > "$FIRMA_FILE"
+    fi
+
+    RES=$("$CTL" calibrar "${ORIGEN},1,0,100,${UCL},${PREV},${REP},${ZIDX},${CPROJ}")
+    OBJ_PERFIL=""
+    case "$ZIDX" in
+      0) OBJ_PERFIL="suave" ;;
+      1) OBJ_PERFIL="equilibrado" ;;
+      2) OBJ_PERFIL="agresivo" ;;
+    esac
+    ACT_PERFIL=""
+    [ -f "$MOD/perfil.txt" ] && read -r ACT_PERFIL < "$MOD/perfil.txt"
+    if [ -n "$OBJ_PERFIL" ] && [ "$ACT_PERFIL" != "$OBJ_PERFIL" ]; then
+      "$CTL" perfil "$OBJ_PERFIL" >/dev/null 2>&1
+    fi
+    if printf '%s' "$RES" | grep -q '"ok":true'; then
+      printf '%s,"ia_modelo":"%s","ia_diag":"%s"}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG"
+    else
+      printf '%s\n' "$RES"
+    fi
+    ;;
+  ERR\|*)
+    if [ "$ES_AUTO" -eq 1 ]; then
+      respaldo_cronos
+    fi
+    OLD_IFS="$IFS"
+    IFS='|'
+    set -- $SAL
+    IFS="$OLD_IFS"
+    ERR_COD=$(limpiar_json "$2")
+    ERR_MSG=$(limpiar_json "$3")
+    printf '{"ok":false,"error":"%s","detalle":"%s"}\n' "$ERR_COD" "$ERR_MSG"
+    exit 1
+    ;;
+  *)
+    if [ "$ES_AUTO" -eq 1 ]; then
+      respaldo_cronos
+    fi
+    printf '{"ok":false,"error":"ia_sin_respuesta"}\n'
+    exit 1
+    ;;
+esac

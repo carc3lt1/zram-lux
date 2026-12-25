@@ -10,7 +10,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 | :---: | :---: |
 | <img src="assets/webui-zram.jpg" width="280" alt="ZRAM Lux WebUI - Pestaña ZRAM"> | <img src="assets/webui-cpu-gpu.jpg" width="280" alt="ZRAM Lux WebUI - Pestaña CPU y GPU"> |
 
-## Qué incluye (`v2.0.1`)
+## Qué incluye (`v2.1.0`)
 
 1. **Cerebro Optimizador Lux Cronos (WASM puro):**
    - Motor de optimización por restricciones (`bin/zram-cronos`) que corre en aislamiento total (`pide cronos`, sin disco ni red).
@@ -60,7 +60,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 
 ### Desde gestor de módulos (KernelSU / KernelSU-Next / APatch / Magisk)
 
-1. Descarga `zram-lux-v2.0.1-arm64.zip` desde **Releases** (o actualiza directo por OTA desde `v1.2.0+`).
+1. Descarga `zram-lux-v2.1.0-arm64.zip` desde **Releases** (o actualiza directo por OTA desde `v1.2.0+`).
 2. Instálalo desde tu gestor de root y responde los dos pasos con volumen (15 s por paso):
    - **`[1/2]` Tipo de root:** **Volumen +** *(por defecto)* para **Root nativo** · **Volumen −** para **Root temporal** (en caliente sin reiniciar + lanzador `/data/local/tmp/zram-lux-activar.sh`).
    - **`[2/2]` Módulos CPU / GPU:** **Volumen +** *(por defecto)* para activar **CPU + GPU + Memoria + Red** en modo **Auto** · **Volumen −** para iniciar **solo ZRAM**.
@@ -72,7 +72,7 @@ Descarga el `.zip` y `instalar-temporal.sh` desde **Releases** y ejecuta:
 
 ```sh
 # Instalar con ZRAM + CPU + GPU + Memoria + Red + Cronos (o agrega --solo-zram)
-su -c 'sh /sdcard/Download/instalar-temporal.sh /sdcard/Download/zram-lux-v2.0.1-arm64.zip'
+su -c 'sh /sdcard/Download/instalar-temporal.sh /sdcard/Download/zram-lux-v2.1.0-arm64.zip'
 
 # Atajos creados automaticamente en /data/local/tmp/
 su -c '/data/local/tmp/zram-lux-ctl.sh estado'
@@ -106,3 +106,9 @@ su -c '/data/adb/modules/zram_lux/bin/zram-ctl soc auto'
 ```bash
 ./scripts/empaquetar.sh
 ```
+
+## Copiloto Gemini (Opcional, v2.1.0)
+
+- **100% opcional y aislado:** sin API Key el módulo opera completamente offline. `zram_gobernador.wasm` no declara permiso `red`; solo `zram_ia.wasm` accede a `generativelanguage.googleapis.com`.
+- **Control térmico acotado:** la IA sugiere ajustes diferenciales sobre la última partida real y WebAssembly valida los límites físicos por RAM y temperatura antes de aplicarlos vía LuxNet.
+- **Cuota y consumo protegidos:** el modo **Auto (<70)** limita a 4 consultas diarias con cooldown de 45 min, se difiere si hay un juego activo y usa **Cronos** local como respaldo sin conexión.

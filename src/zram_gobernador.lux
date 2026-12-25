@@ -510,7 +510,7 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.0.1
+// Caja Negra SQLite + Calibracion Cronos v2.1.0
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
@@ -1115,11 +1115,25 @@ mientras 1 == 1 {
                         resp_custom = 1
                     }
 
+                    si cmd == "limpiar_historial" {
+                        si db_ok == 1 {
+                            intentar {
+                                sea r_del = db_ejecutar(db_id, "DELETE FROM sesiones_juego", [])
+                                ses_total_guardadas = 0
+                                cache_hist_sucio = 1
+                                huella_sucia = 1
+                            } capturar e_del {
+                            }
+                        }
+                        ok = luxnet_responder(conn, id_flujo, 20, "application/json", a_bytes("{\"ok\":true,\"sesiones_n\":0,\"nota\":\"historial_limpio\"}"))
+                        resp_custom = 1
+                    }
+
                     si cmd == "historial" {
                         si db_ok == 1 {
                             si cache_hist_sucio == 1 {
                                 intentar {
-                                    cache_hist_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 8", [])
+                                    cache_hist_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 5", [])
                                     cache_hist_sucio = 0
                                 } capturar e_hist {
                                 }
@@ -1234,7 +1248,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.0.1\""
+                    j = j + ",\"version\":\"v2.1.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1898,6 +1912,12 @@ mientras 1 == 1 {
                         intentar {
                             sea r_ins = db_ejecutar(db_id, "INSERT INTO sesiones_juego (ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ses_ini_ms), a_texto(ses_dur_s), a_texto(ses_pico_bat), a_texto(ses_pico_soc), a_texto(ses_max_pend), a_texto(g_pr), a_texto(c_pr), a_texto(ses_s_n0), a_texto(ses_s_prev), a_texto(ses_s_n1), a_texto(ses_s_n2), a_texto(ses_chg_paus), a_texto(ah_ses), a_texto(nota_s)])
                             ses_total_guardadas = ses_total_guardadas + 1
+                            intentar {
+                                sea ia_auto_txt = recortar(leer_archivo("/data/adb/modules/zram_lux/ia_auto.txt"))
+                                si ia_auto_txt == "1" && nota_s < 70 {
+                                    sea _f = escribir_archivo("/data/adb/modules/zram_lux/ia_pendiente.flag", "1\n")
+                                }
+                            } capturar e_iaf {}
                             cache_hist_sucio = 1
                             huella_sucia = 1
                         } capturar e_ins {

@@ -4,7 +4,11 @@ if [ -f "$MODDIR/gobernador.pid" ]; then
   PID=$(cat "$MODDIR/gobernador.pid" 2>/dev/null)
   [ -n "$PID" ] && kill "$PID" 2>/dev/null
 fi
-rm -f "$MODDIR/gobernador.pid" "$MODDIR/estado.txt" "$MODDIR/gobernador.err" \
+if [ -f "$MODDIR/ia_watcher.pid" ]; then
+  IA_PID=$(cat "$MODDIR/ia_watcher.pid" 2>/dev/null)
+  [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null
+fi
+rm -f "$MODDIR/gobernador.pid" "$MODDIR/ia_watcher.pid" "$MODDIR/ia_pendiente.flag" "$MODDIR/ia_ctx.json" "$MODDIR/estado.txt" "$MODDIR/gobernador.err" \
       "$MODDIR/config.txt" "$MODDIR/token" "$MODDIR/luxnet.addr" "$MODDIR/cmd.req" "$MODDIR/perfil.txt"
 rm -f "$MODDIR/install_mode.txt" /data/local/tmp/zram-lux-activar.sh
 rm -f "$MODDIR/soc_config.txt" "$MODDIR/soc_perfil.txt" "$MODDIR/cpu_on.txt" "$MODDIR/gpu_on.txt" "$MODDIR/install_mode.txt" /data/local/tmp/zram-lux-activar.sh

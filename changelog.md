@@ -1,5 +1,18 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.1.0 (2026-12-24)
+
+### Copiloto Gemini opcional (WASM aislado)
+- Nuevo binario aislado `zram_ia.wasm` con permiso exclusivo `pide red("generativelanguage.googleapis.com")`; `zram_gobernador.wasm` permanece 100% offline.
+- Integración en la WebUI (pestaña **Cronos**) para guardar/borrar la API Key (`0600`), elegir modelo, optimizar manualmente y activar modo **Auto (<70)**.
+- Protección de cuota y batería en modo automático: vigilante adaptativo (`60s`/`180s`), cooldown de 45 min, tope de 4 consultas diarias, filtro anti-duplicado, pausa durante partidas activas, bloqueo con batería crítica y respaldo local con **Cronos** sin internet.
+- Reglas duras de seguridad en WASM sobre rangos de `uclamp_min`, `prev_bat_d`, `techo_rep` y `zram_idx` según RAM y temperatura real del SoC/batería.
+
+### Caja Negra y mejoras de sistema
+- Rotación automática FIFO en SQLite para conservar las últimas 5 partidas.
+- Botón **Borrar** (doble toque) en la WebUI vía LuxNet (`limpiar_historial`) sin reiniciar ni corromper SQLite.
+- Persistencia OTA de `ia.key`, `ia_modelo.txt` e `ia_auto.txt` en `customize.sh`, y limpieza de `ia_watcher.pid` en `uninstall.sh` y `scripts/instalar-temporal.sh`.
+
 ## v2.0.1
 - **Hotfix de permisos y persistencia OTA:** `customize.sh` y `service.sh` fuerzan `0755` en `bin/lux`, `bin/zram-ctl` y `bin/zram-cronos`, `0644` en `webroot/index.html`, y preservan `zram_lux.db` (WAL) al actualizar desde KernelSU/APatch/Magisk.
 - **WebUI fluida sin toques perdidos:** cola serial prioritaria con respaldo `sh`, sondeo inteligente (6 s y pausa en segundo plano), caché de pestaña `Cronos` en `0 ms` y barra de 3 pestañas alineada en una fila.

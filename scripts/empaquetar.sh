@@ -13,13 +13,16 @@ if [ ! -x bin/lux ]; then
   exit 1
 fi
 
-echo "[1/5] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
+echo "[1/6] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
 ./bin/lux compilar src/zram_gobernador.lux -o zram_gobernador.wasm
 
-echo "[2/5] Compilando src/zram_cli.lux -> zram_cli.wasm..."
+echo "[2/6] Compilando src/zram_cli.lux -> zram_cli.wasm..."
 ./bin/lux compilar src/zram_cli.lux -o zram_cli.wasm
 
-echo "[3/5] Sincronizando update.json (${VERSION}, code=${VCODE})..."
+echo "[3/6] Compilando src/zram_ia.lux -> zram_ia.wasm..."
+./bin/lux compilar src/zram_ia.lux -o zram_ia.wasm
+
+echo "[4/6] Sincronizando update.json (${VERSION}, code=${VCODE})..."
 cat << JSONEOF > update.json
 {
   "version": "${VERSION}",
@@ -29,7 +32,7 @@ cat << JSONEOF > update.json
 }
 JSONEOF
 
-echo "[4/5] Generando $OUT..."
+echo "[5/6] Generando $OUT..."
 mkdir -p dist
 rm -f "$OUT"
 
@@ -43,10 +46,13 @@ ARCHIVOS=(
   bin/lux
   bin/zram-ctl
   bin/zram-cronos
+  bin/zram-ia
   src/zram_gobernador.lux
   src/zram_cli.lux
+  src/zram_ia.lux
   zram_gobernador.wasm
   zram_cli.wasm
+  zram_ia.wasm
   webroot/index.html
   README.md
   LICENSE
@@ -65,6 +71,6 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
 PYEOF
 fi
 
-echo "[5/5] Listo:"
+echo "[6/6] Listo:"
 ls -lh "$OUT"
 sha256sum "$OUT"

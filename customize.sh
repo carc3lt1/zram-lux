@@ -162,7 +162,7 @@ else
 fi
 
 # Hotfix v2.0.1: permisos ejecutables + preservar Caja Negra SQLite en OTA
-for b in lux zram-ctl zram-cronos; do
+for b in lux zram-ctl zram-cronos zram-ia; do
   if [ -f "$MODPATH/bin/$b" ]; then
     set_perm "$MODPATH/bin/$b" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/bin/$b"
   fi
@@ -173,3 +173,11 @@ for dbf in zram_lux.db zram_lux.db-wal zram_lux.db-shm; do
     cp -af "/data/adb/modules/zram_lux/$dbf" "$MODPATH/$dbf" 2>/dev/null || true
   fi
 done
+
+
+for iaf in ia.key ia_modelo.txt ia_auto.txt; do
+  if [ -f "/data/adb/modules/zram_lux/$iaf" ] && [ ! -f "$MODPATH/$iaf" ]; then
+    cp -af "/data/adb/modules/zram_lux/$iaf" "$MODPATH/$iaf" 2>/dev/null || true
+  fi
+done
+[ -f "$MODPATH/ia.key" ] && chmod 0600 "$MODPATH/ia.key" 2>/dev/null || true

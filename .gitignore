@@ -16,3 +16,13 @@ soc_perfil.txt
 cpu_on.txt
 gpu_on.txt
 install_mode.txt
+
+# Copiloto Gemini (nunca subir claves ni estado local)
+ia.key
+ia_ctx.json
+ia_diagnostico.txt
+ia_modelo.txt
+ia_auto.txt
+ia_pendiente.flag
+.ia_*
+ia_watcher.pid
