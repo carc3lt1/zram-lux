@@ -29,94 +29,122 @@ si longitud(api_key) == 0 {
     }
 
     sea ram_mb = 8192
-    sea pico_bat = 395
-    sea pend_dm = 4
-    sea gpu_prom = 60
-    sea cpu_prom = 55
-    sea ult_nota = 85
-    sea ult_soc = 700
-    sea ult_dur = 0
+    sea live_modo = "diario"
+    sea live_bat = 350
+    sea live_soc = 450
+    sea live_mem = 0
+    sea live_lim = 3072
+    sea live_huge = 0
+    sea live_psi = "0.00"
+    sea live_cpu = 20
+    sea cur_bg = 50
+    sea cur_sw = 100
+    sea cur_vf = 50
     sea cur_ucl = 25
-    sea cur_prev = 395
+    sea cur_prev = 390
     sea cur_rep = 80
     sea cur_zidx = 1
 
-    intentar {
-        sea v = json_ruta(ctx, "ram_mb")
-        si longitud(v) > 0 { ram_mb = a_entero(v) }
-    } capturar e1 {}
-    intentar {
-        sea v = json_ruta(ctx, "pico_bat")
-        si longitud(v) > 0 { pico_bat = a_entero(v) }
-    } capturar e2 {}
-    intentar {
-        sea v = json_ruta(ctx, "pend_dm")
-        si longitud(v) > 0 { pend_dm = a_entero(v) }
-    } capturar e3 {}
-    intentar {
-        sea v = json_ruta(ctx, "gpu_prom")
-        si longitud(v) > 0 { gpu_prom = a_entero(v) }
-    } capturar e4 {}
-    intentar {
-        sea v = json_ruta(ctx, "cpu_prom")
-        si longitud(v) > 0 { cpu_prom = a_entero(v) }
-    } capturar e5 {}
-    intentar {
-        sea v = json_ruta(ctx, "ult_nota")
-        si longitud(v) > 0 { ult_nota = a_entero(v) }
-    } capturar e6 {}
-    intentar {
-        sea v = json_ruta(ctx, "ult_soc")
-        si longitud(v) > 0 { ult_soc = a_entero(v) }
-    } capturar e7 {}
-    intentar {
-        sea v = json_ruta(ctx, "ult_dur")
-        si longitud(v) > 0 { ult_dur = a_entero(v) }
-    } capturar e8 {}
-    intentar {
-        sea v = json_ruta(ctx, "cur_ucl")
-        si longitud(v) > 0 { cur_ucl = a_entero(v) }
-    } capturar e9 {}
-    intentar {
-        sea v = json_ruta(ctx, "cur_prev")
-        si longitud(v) > 0 { cur_prev = a_entero(v) }
-    } capturar e10 {}
-    intentar {
-        sea v = json_ruta(ctx, "cur_rep")
-        si longitud(v) > 0 { cur_rep = a_entero(v) }
-    } capturar e11 {}
-    intentar {
-        sea v = json_ruta(ctx, "cur_zidx")
-        si longitud(v) > 0 { cur_zidx = a_entero(v) }
-    } capturar e12 {}
+    sea ult_id = 0
+    sea ult_dur = 0
+    sea ult_bat = 395
+    sea ult_soc = 700
+    sea ult_pend = 4
+    sea ult_gpu = 60
+    sea ult_cpu = 55
+    sea ult_nota = 85
+    sea pct_n1 = 0
+    sea pct_n2 = 0
+
+    intentar { sea v = json_ruta(ctx, "ram_mb")
+        si longitud(v) > 0 { ram_mb = a_entero(v) } } capturar e1 {}
+    intentar { sea v = json_ruta(ctx, "live_modo")
+        si longitud(v) > 0 { live_modo = v } } capturar e2 {}
+    intentar { sea v = json_ruta(ctx, "live_bat")
+        si longitud(v) > 0 { live_bat = a_entero(v) } } capturar e3 {}
+    intentar { sea v = json_ruta(ctx, "live_soc")
+        si longitud(v) > 0 { live_soc = a_entero(v) } } capturar e4 {}
+    intentar { sea v = json_ruta(ctx, "live_mem")
+        si longitud(v) > 0 { live_mem = a_entero(v) } } capturar e5 {}
+    intentar { sea v = json_ruta(ctx, "live_lim")
+        si longitud(v) > 0 { live_lim = a_entero(v) } } capturar e6 {}
+    intentar { sea v = json_ruta(ctx, "live_huge")
+        si longitud(v) > 0 { live_huge = a_entero(v) } } capturar e7 {}
+    intentar { sea v = json_ruta(ctx, "live_psi")
+        si longitud(v) > 0 { live_psi = v } } capturar e8 {}
+    intentar { sea v = json_ruta(ctx, "live_cpu")
+        si longitud(v) > 0 { live_cpu = a_entero(v) } } capturar e9 {}
+    intentar { sea v = json_ruta(ctx, "cur_bg")
+        si longitud(v) > 0 { cur_bg = a_entero(v) } } capturar e10 {}
+    intentar { sea v = json_ruta(ctx, "cur_sw")
+        si longitud(v) > 0 { cur_sw = a_entero(v) } } capturar e11 {}
+    intentar { sea v = json_ruta(ctx, "cur_vf")
+        si longitud(v) > 0 { cur_vf = a_entero(v) } } capturar e12 {}
+    intentar { sea v = json_ruta(ctx, "cur_ucl")
+        si longitud(v) > 0 { cur_ucl = a_entero(v) } } capturar e13 {}
+    intentar { sea v = json_ruta(ctx, "cur_prev")
+        si longitud(v) > 0 { cur_prev = a_entero(v) } } capturar e14 {}
+    intentar { sea v = json_ruta(ctx, "cur_rep")
+        si longitud(v) > 0 { cur_rep = a_entero(v) } } capturar e15 {}
+    intentar { sea v = json_ruta(ctx, "cur_zidx")
+        si longitud(v) > 0 { cur_zidx = a_entero(v) } } capturar e16 {}
+    intentar { sea v = json_ruta(ctx, "ult_id")
+        si longitud(v) > 0 { ult_id = a_entero(v) } } capturar e17 {}
+    intentar { sea v = json_ruta(ctx, "ult_dur")
+        si longitud(v) > 0 { ult_dur = a_entero(v) } } capturar e18 {}
+    intentar { sea v = json_ruta(ctx, "ult_bat")
+        si longitud(v) > 0 { ult_bat = a_entero(v) } } capturar e19 {}
+    intentar { sea v = json_ruta(ctx, "ult_soc")
+        si longitud(v) > 0 { ult_soc = a_entero(v) } } capturar e20 {}
+    intentar { sea v = json_ruta(ctx, "ult_pend")
+        si longitud(v) > 0 { ult_pend = a_entero(v) } } capturar e21 {}
+    intentar { sea v = json_ruta(ctx, "ult_gpu")
+        si longitud(v) > 0 { ult_gpu = a_entero(v) } } capturar e22 {}
+    intentar { sea v = json_ruta(ctx, "ult_cpu")
+        si longitud(v) > 0 { ult_cpu = a_entero(v) } } capturar e23 {}
+    intentar { sea v = json_ruta(ctx, "ult_nota")
+        si longitud(v) > 0 { ult_nota = a_entero(v) } } capturar e24 {}
+    intentar { sea v = json_ruta(ctx, "pct_n1")
+        si longitud(v) > 0 { pct_n1 = a_entero(v) } } capturar e25 {}
+    intentar { sea v = json_ruta(ctx, "pct_n2")
+        si longitud(v) > 0 { pct_n2 = a_entero(v) } } capturar e26 {}
 
     si ram_mb <= 0 { ram_mb = 8192 }
-    si pend_dm < 0 { pend_dm = 0 }
+    si live_lim <= 0 { live_lim = 3072 }
+    si ult_pend < 0 { ult_pend = 0 }
 
-    // Convertir decimas a grados reales con decimal para el prompt
-    sea bat_e = pico_bat / 10
-    sea bat_d = pico_bat - (bat_e * 10)
-    si bat_d < 0 { bat_d = 0 }
-    sea soc_e = ult_soc / 10
-    sea soc_d = ult_soc - (soc_e * 10)
-    si soc_d < 0 { soc_d = 0 }
-    sea pend_e = pend_dm / 10
-    sea pend_d = pend_dm - (pend_e * 10)
-    si pend_d < 0 { pend_d = 0 }
-    sea cprev_e = cur_prev / 10
-    sea cprev_d = cur_prev - (cprev_e * 10)
-    si cprev_d < 0 { cprev_d = 0 }
+    sea lb_e = live_bat / 10
+    sea lb_d = live_bat - (lb_e * 10)
+    si lb_d < 0 { lb_d = 0 }
+    sea ls_e = live_soc / 10
+    sea ls_d = live_soc - (ls_e * 10)
+    si ls_d < 0 { ls_d = 0 }
+    sea ub_e = ult_bat / 10
+    sea ub_d = ult_bat - (ub_e * 10)
+    si ub_d < 0 { ub_d = 0 }
+    sea us_e = ult_soc / 10
+    sea us_d = ult_soc - (us_e * 10)
+    si us_d < 0 { us_d = 0 }
+    sea cp_e = cur_prev / 10
+    sea cp_d = cur_prev - (cp_e * 10)
+    si cp_d < 0 { cp_d = 0 }
 
-    sea bat_txt = a_texto(bat_e) + "." + a_texto(bat_d) + "C"
-    sea soc_txt = a_texto(soc_e) + "." + a_texto(soc_d) + "C"
-    sea pend_txt = a_texto(pend_e) + "." + a_texto(pend_d) + "C/min"
-    sea cprev_txt = a_texto(cprev_e) + "." + a_texto(cprev_d) + "C"
+    sea lbat_txt = a_texto(lb_e) + "." + a_texto(lb_d) + "C"
+    sea lsoc_txt = a_texto(ls_e) + "." + a_texto(ls_d) + "C"
+    sea ubat_txt = a_texto(ub_e) + "." + a_texto(ub_d) + "C"
+    sea usoc_txt = a_texto(us_e) + "." + a_texto(us_d) + "C"
+    sea cprev_txt = a_texto(cp_e) + "." + a_texto(cp_d) + "C"
+
+    sea hist_txt = "sin partidas previas"
+    si ult_id > 0 {
+        hist_txt = "Partida #" + a_texto(ult_id) + " (" + a_texto(ult_dur) + "s): bat=" + ubat_txt + ", SoC=" + usoc_txt + ", N1=" + a_texto(pct_n1) + "%, N2=" + a_texto(pct_n2) + "%, nota=" + a_texto(ult_nota) + "/100"
+    }
 
     sea url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent"
 
-    sea prompt = "Optimizador termico Android ZRAM Lux. Ultima partida: RAM=" + a_texto(ram_mb) + "MiB, bateria_pico=" + bat_txt + ", SoC_pico=" + soc_txt + ", pendiente=" + pend_txt + ", GPU=" + a_texto(gpu_prom) + "%, CPU=" + a_texto(cpu_prom) + "%, dur=" + a_texto(ult_dur) + "s, nota=" + a_texto(ult_nota) + "/100. Perfil activo: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%, zram=" + a_texto(cur_zidx) + ". Reglas fisicas: para enfriar y reducir N2 DEBES BAJAR uclamp_min, prev_bat_d y techo_rep (nunca subirlos con calor alto o nota<70); si RAM>=10240 no uses zram_idx 2. Responde SOLO JSON plano: diagnostico (es, <=105 chars, usa grados reales como " + soc_txt + ", sin comillas/saltos), uclamp_min (20..35), prev_bat_d (decimas C, ej 385=38.5C, rango 380..405), techo_rep (75..90), zram_idx (0=suave,1=equilibrado,2=agresivo)."
+    sea prompt = "Motor de ajuste real de kernel Android ZRAM Lux. ESTADO EN VIVO AHORA: modo=" + live_modo + ", RAM=" + a_texto(ram_mb) + "MiB, bat=" + lbat_txt + ", SoC=" + lsoc_txt + ", CPU=" + a_texto(live_cpu) + "%, ZRAM=" + a_texto(live_mem) + "/" + a_texto(live_lim) + "MiB, huge=" + a_texto(live_huge) + ", PSI=" + live_psi + ", bg_diario=" + a_texto(cur_bg) + "%, VM=" + a_texto(cur_sw) + "/" + a_texto(cur_vf) + ", zram_idx=" + a_texto(cur_zidx) + ". HISTORIAL JUEGOS: " + hist_txt + ". Perfil juegos actual: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%. Reglas reales: 1) En modo diario enfocate en eficiencia real: con RAM>=10240MiB y PSI baja, bajar vm_swap a 60..75 y bg_diario a 30..40% reduce calor/drenaje sin lag; usa compactar=1 solo si huge>=15000 o ZRAM>=50%; si RAM>=10240 no uses zram_idx 2. 2) Escala termica Android: bat<38C fria, 38..41.5C normal, >=42.2C caliente; SoC<78C normal en juego, >=86C caliente. 3) Solo cambia parametros de juegos si la ultima partida tuvo calor (nota<70 o N2>=5%) o si estuvo muy fresca (nota>=85 y N1==0% y N2==0%). Si un parametro ya esta bien, dejalo igual. Responde SOLO JSON plano: razon (es, <=68 chars, motivo concreto sin inventar alertas), bg_diario(20..50), vm_swap(40..130), vm_vfs(40..100), compactar(0 o 1), uclamp_min(20..35), prev_bat_d(380..405), techo_rep(75..90), zram_idx(0..2)."
 
-    sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.15,\"maxOutputTokens\":160,\"responseMimeType\":\"application/json\"}}"
+    sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":200,\"responseMimeType\":\"application/json\"}}"
 
     sea cabeceras = {
         "Content-Type": "application/json",
@@ -147,16 +175,36 @@ si longitud(api_key) == 0 {
         si longitud(texto_ia) == 0 {
             muestra "ERR|respuesta_vacia|Gemini no devolvio contenido util"
         } sino {
-            sea diag = "Perfil ajustado con Gemini"
+            sea razon = "Ajuste evaluado por Gemini"
+            sea bg = cur_bg
+            sea vsw = cur_sw
+            sea vvf = cur_vf
+            sea comp = 0
             sea ucl = cur_ucl
             sea prev = cur_prev
             sea rep = cur_rep
             sea zidx = cur_zidx
 
             intentar {
-                sea d_raw = recortar(json_ruta(texto_ia, "diagnostico"))
-                si longitud(d_raw) > 0 { diag = d_raw }
-            } capturar e_d {}
+                sea r_raw = recortar(json_ruta(texto_ia, "razon"))
+                si longitud(r_raw) > 0 { razon = r_raw }
+            } capturar e_rz {}
+            intentar {
+                sea v = json_ruta(texto_ia, "bg_diario")
+                si longitud(v) > 0 { bg = a_entero(v) }
+            } capturar e_bg {}
+            intentar {
+                sea v = json_ruta(texto_ia, "vm_swap")
+                si longitud(v) > 0 { vsw = a_entero(v) }
+            } capturar e_sw {}
+            intentar {
+                sea v = json_ruta(texto_ia, "vm_vfs")
+                si longitud(v) > 0 { vvf = a_entero(v) }
+            } capturar e_vf {}
+            intentar {
+                sea v = json_ruta(texto_ia, "compactar")
+                si longitud(v) > 0 { comp = a_entero(v) }
+            } capturar e_cp {}
             intentar {
                 sea v = json_ruta(texto_ia, "uclamp_min")
                 si longitud(v) > 0 { ucl = a_entero(v) }
@@ -174,20 +222,30 @@ si longitud(api_key) == 0 {
                 si longitud(v) > 0 { zidx = a_entero(v) }
             } capturar e_z {}
 
-            // Reglas duras de seguridad (la IA propone, WASM acota)
+            // Limites duros en WASM sobre todas las perillas del kernel
+            si bg < 20 { bg = 20 }
+            si bg > 50 { bg = 50 }
+            si vsw < 40 { vsw = 40 }
+            si vsw > 130 { vsw = 130 }
+            si vvf < 40 { vvf = 40 }
+            si vvf > 100 { vvf = 100 }
+            si comp != 1 { comp = 0 }
+            si comp == 1 && live_huge < 12000 && (live_mem * 2) < live_lim {
+                comp = 0
+            }
+
             si ucl < 20 { ucl = 20 }
             si ucl > 35 { ucl = 35 }
             si prev < 380 { prev = 380 }
             si prev > 405 { prev = 405 }
-            si pend_dm >= 8 && prev > 395 { prev = 395 }
             si rep < 75 { rep = 75 }
             si rep > 90 { rep = 90 }
             si zidx < 0 || zidx > 2 { zidx = 1 }
             si ram_mb >= 10240 && zidx > 1 { zidx = 1 }
             si ram_mb <= 6144 && zidx < 1 { zidx = 1 }
 
-            // Candado de enfriamiento real: con estres termico o nota baja, nunca empeorar techo termico
-            si ult_nota < 65 || ult_soc >= 850 || pico_bat >= 420 {
+            // Candado de enfriamiento solo si hubo estres termico real en la ultima partida
+            si ult_id > 0 && (ult_nota < 65 || ult_soc >= 860 || ult_bat >= 425 || pct_n2 >= 10) {
                 si ucl > 25 { ucl = 25 }
                 si prev > 390 { prev = 390 }
                 si rep > 80 { rep = 80 }
@@ -200,13 +258,9 @@ si longitud(api_key) == 0 {
             sea r_idx = (rep - 75) / 5
             si r_idx < 0 { r_idx = 0 }
             si r_idx > 3 { r_idx = 3 }
-            sea calor_proj = pico_bat + (pend_dm / 2) + (u_idx * 4) + (r_idx * 3) + (p_idx * 5) - 8
+            sea calor_proj = ult_bat + (ult_pend / 2) + (u_idx * 4) + (r_idx * 3) + (p_idx * 5) - 8
 
-            intentar {
-                sea _w = escribir_archivo(DIR + "/ia_diagnostico.txt", diag + "\n")
-            } capturar e_w {}
-
-            muestra "OK|" + a_texto(ucl) + "|" + a_texto(prev) + "|" + a_texto(rep) + "|" + a_texto(zidx) + "|" + a_texto(calor_proj) + "|" + modelo + "|" + diag
+            muestra "OK|" + a_texto(ucl) + "|" + a_texto(prev) + "|" + a_texto(rep) + "|" + a_texto(zidx) + "|" + a_texto(calor_proj) + "|" + a_texto(bg) + "|" + a_texto(vsw) + "|" + a_texto(vvf) + "|" + a_texto(comp) + "|" + modelo + "|" + razon
         }
     }
 }

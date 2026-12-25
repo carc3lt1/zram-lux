@@ -1,7 +1,7 @@
 id=zram_lux
 name=ZRAM Lux (ZRAM + CPU + GPU · LuxNet WebUI)
-version=v2.1.0
-versionCode=210
+version=v2.2.0
+versionCode=220
 author=CARC3LT
 description=Gobernador adaptativo en Lux/WASM para zram0 con doble capa LZ4+ZSTD, freno PSI y control en vivo por protocolo LuxNet desde WebUI.
 updateJson=https://raw.githubusercontent.com/carc3lt1/zram-lux/main/update.json

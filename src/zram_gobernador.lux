@@ -128,12 +128,12 @@ funcion restaurar_cpu_stock(soporta: entero, t_min: texto, t_max: texto, t_lat: 
     retorna 1
 }
 
-funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto, uclamp_j: texto, techo_rep_j: texto) -> texto {
+funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, term_prev: entero, reparto: texto, uclamp_j: texto, techo_rep_j: texto, bg_diario_txt: texto, ucl_n: entero, rep_n: entero) -> texto {
     si soporta == 0 { retorna "no_soportado" }
     sea t_min = "10.00"
     sea t_max = "max"
     sea t_lat = "1"
-    sea bg_max = "50.00"
+    sea bg_max = bg_diario_txt
 
     si perfil_ef == "reposo" {
         t_min = "0.00"
@@ -165,12 +165,21 @@ funcion aplicar_cpu_perfil(soporta: entero, perfil_ef: texto, nivel_t: entero, t
             si term_prev == 1 {
                 si perfil_ef != "ahorro" {
                     si perfil_ef == "juegos" {
+                        sea pm_g = ucl_n - 10
+                        si pm_g < 10 { pm_g = 10 }
+                        sea pm_m = ucl_n - 5
+                        si pm_m < 15 { pm_m = 15 }
+                        sea px_g = rep_n
+                        si px_g < 70 { px_g = 70 }
+                        si px_g > 88 { px_g = 88 }
+                        sea px_m = rep_n + 5
+                        si px_m > 92 { px_m = 92 }
                         si reparto == "gpu" {
-                            t_min = "10.00"
-                            t_max = "82.00"
+                            t_min = a_texto(pm_g) + ".00"
+                            t_max = a_texto(px_g) + ".00"
                         } sino {
-                            t_min = "15.00"
-                            t_max = "90.00"
+                            t_min = a_texto(pm_m) + ".00"
+                            t_max = a_texto(px_m) + ".00"
                         }
                     } sino {
                         t_min = "0.00"
@@ -510,7 +519,7 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.1.0
+// Caja Negra SQLite + Calibracion Cronos v2.2.0
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
@@ -711,6 +720,31 @@ si longitud(dram_dir) > 0 {
 si longitud(vm_swap_orig) > 0 {
     si existe_archivo(RUTA_VM_SWAP) { vm_ok = 1 }
 }
+sea vm_swap_diario = vm_swap_orig
+sea vm_vfs_diario = vm_vfs_orig
+sea ia_bg_diario = 50
+sea ia_bg_diario_txt = "50.00"
+intentar {
+    si existe_archivo("/data/adb/modules/zram_lux/ia_tuning.txt") {
+        sea it_raw = recortar(leer_archivo("/data/adb/modules/zram_lux/ia_tuning.txt"))
+        sea it_p = dividir(it_raw, ",")
+        si longitud(it_p) >= 3 {
+            sea ib = a_entero(it_p[0])
+            sea isw = a_entero(it_p[1])
+            sea ivf = a_entero(it_p[2])
+            si ib >= 20 && ib <= 50 {
+                ia_bg_diario = ib
+                ia_bg_diario_txt = a_texto(ib) + ".00"
+            }
+            si isw >= 40 && isw <= 130 { vm_swap_diario = a_texto(isw) }
+            si ivf >= 40 && ivf <= 100 { vm_vfs_diario = a_texto(ivf) }
+            si vm_ok == 1 {
+                si longitud(vm_swap_diario) > 0 { sea _w1 = escribir_archivo(RUTA_VM_SWAP, vm_swap_diario) }
+                si longitud(vm_vfs_diario) > 0 { sea _w2 = escribir_archivo(RUTA_VM_VFS, vm_vfs_diario) }
+            }
+        }
+    }
+} capturar e_iat {}
 si longitud(net_ll_orig) > 0 {
     si existe_archivo(RUTA_NET_LL) { net_ok = 1 }
 }
@@ -893,7 +927,7 @@ mientras 1 == 1 {
                             si cpu_uclamp_ok == 1 {
                                 cpu_on = 1
                                 ok = escribir_archivo(RUTA_CPU_ON, "1\n")
-                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt, ia_bg_diario_txt, cronos_uclamp, cronos_techo_rep)
                                 nota = "cpu_activado"
                             } sino {
                                 nota = "cpu_no_soportado"
@@ -958,7 +992,7 @@ mientras 1 == 1 {
                             nota = "soc_juegos"
                         }
                         si cpu_on == 1 {
-                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
+                            cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt, ia_bg_diario_txt, cronos_uclamp, cronos_techo_rep)
                         }
                         si gpu_on == 1 {
                             gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
@@ -990,8 +1024,8 @@ mientras 1 == 1 {
                                     }
                                 } sino {
                                     si vm_ok == 1 {
-                                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_orig)
-                                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_orig)
+                                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_diario)
+                                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_diario)
                                     }
                                     si longitud(ra_ruta) > 0 {
                                         si longitud(ra_orig) > 0 { ok = escribir_archivo(ra_ruta, ra_orig) }
@@ -1144,6 +1178,46 @@ mientras 1 == 1 {
                         resp_custom = 1
                     }
 
+                    si cmd == "ajustar_ia" {
+                        sea p_ia = dividir(arg, ",")
+                        si longitud(p_ia) >= 4 {
+                            sea n_bg = a_entero(p_ia[0])
+                            sea n_sw = a_entero(p_ia[1])
+                            sea n_vf = a_entero(p_ia[2])
+                            sea n_cp = a_entero(p_ia[3])
+                            si n_bg >= 20 && n_bg <= 50 {
+                                ia_bg_diario = n_bg
+                                ia_bg_diario_txt = a_texto(n_bg) + ".00"
+                            }
+                            si n_sw >= 40 && n_sw <= 130 {
+                                vm_swap_diario = a_texto(n_sw)
+                            }
+                            si n_vf >= 40 && n_vf <= 100 {
+                                vm_vfs_diario = a_texto(n_vf)
+                            }
+                            intentar {
+                                sea _wt = escribir_archivo("/data/adb/modules/zram_lux/ia_tuning.txt", a_texto(ia_bg_diario) + "," + vm_swap_diario + "," + vm_vfs_diario + "\n")
+                            } capturar e_wt {}
+                            si cpu_on == 1 {
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt, ia_bg_diario_txt, cronos_uclamp, cronos_techo_rep)
+                            }
+                            si vm_ok == 1 && mem_boost_on == 0 {
+                                intentar {
+                                    si longitud(vm_swap_diario) > 0 { ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_diario) }
+                                    si longitud(vm_vfs_diario) > 0 { ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_diario) }
+                                } capturar e_vma {}
+                            }
+                            si n_cp == 1 {
+                                intentar {
+                                    ok = escribir_archivo(RUTA_COMPACT, "1")
+                                } capturar e_cpa {}
+                            }
+                            nota = "ajustado_ia"
+                        } sino {
+                            nota = "ajustar_ia_invalido"
+                        }
+                    }
+
                     si cmd == "calibrar" {
                         sea p_cal = dividir(arg, ",")
                         si longitud(p_cal) >= 9 {
@@ -1179,7 +1253,7 @@ mientras 1 == 1 {
                                 }
                             }
                             si cpu_on == 1 {
-                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
+                                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt, ia_bg_diario_txt, cronos_uclamp, cronos_techo_rep)
                             }
                             nota = "calibrado_cronos"
                         } sino {
@@ -1248,7 +1322,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.1.0\""
+                    j = j + ",\"version\":\"v2.2.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1300,6 +1374,7 @@ mientras 1 == 1 {
                     j = j + ",\"mem_boost\":" + a_texto(mem_boost_on)
                     j = j + ",\"vm_swap\":" + a_texto(v_sw)
                     j = j + ",\"vm_vfs\":" + a_texto(v_vf)
+                    j = j + ",\"bg_diario\":" + a_texto(ia_bg_diario)
                     j = j + ",\"cpu_max_mhz\":" + a_texto(cpu_max_mhz)
                     j = j + ",\"cpu_pct\":" + a_texto(cpu_pct_ult)
                     j = j + ",\"term_prev\":" + a_texto(term_prev)
@@ -1732,7 +1807,7 @@ mientras 1 == 1 {
         }
         si aplicar_ahora == 1 {
             si cpu_on == 1 {
-                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt)
+                cpu_resumen = aplicar_cpu_perfil(cpu_uclamp_ok, soc_efectivo, nivel_termico, term_prev, reparto_modo, cronos_uclamp_txt, cronos_techo_rep_txt, ia_bg_diario_txt, cronos_uclamp, cronos_techo_rep)
             }
             si gpu_on == 1 {
                 gpu_resumen = aplicar_gpu_perfil(gpu_backend, gpu_dir, gpu_max_opp, gpu_fmin, gpu_f35, gpu_f50, gpu_f60, gpu_f75, gpu_fmax, soc_efectivo, nivel_termico, term_prev, reparto_modo)
@@ -1780,8 +1855,8 @@ mientras 1 == 1 {
                     }
                 } sino {
                     si vm_ok == 1 {
-                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_orig)
-                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_orig)
+                        ok = escribir_archivo(RUTA_VM_SWAP, vm_swap_diario)
+                        ok = escribir_archivo(RUTA_VM_VFS, vm_vfs_diario)
                     }
                     si longitud(ra_ruta) > 0 {
                         si longitud(ra_orig) > 0 { ok = escribir_archivo(ra_ruta, ra_orig) }

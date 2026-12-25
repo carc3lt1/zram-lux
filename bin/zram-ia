@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Copiloto IA opcional (Gemini API) para ZRAM Lux v2.1.0 — cuota protegida y costo minimo
+# Copiloto IA opcional (Gemini API) para ZRAM Lux — control real verificable del kernel
 
 MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 LUX="$MOD/bin/lux"
@@ -21,6 +21,14 @@ MAX_AUTO_DIA=4
 
 limpiar_json() {
   printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/["\\]//g; s/  */ /g'
+}
+
+extraer_num() {
+  printf '%s\n' "$1" | sed -n "s/.*\"$2\": *\\([0-9][0-9]*\\).*/\\1/p" | head -n 1
+}
+
+extraer_str() {
+  printf '%s\n' "$1" | sed -n "s/.*\"$2\":\"\\([^\"]*\\)\".*/\\1/p" | head -n 1
 }
 
 leer_modelo() {
@@ -79,9 +87,7 @@ bateria_critica() {
 }
 
 respaldo_cronos() {
-  if [ -f "$CRONOS" ]; then
-    sh "$CRONOS" >/dev/null 2>&1 || true
-  fi
+  [ -f "$CRONOS" ] && sh "$CRONOS" >/dev/null 2>&1 || true
 }
 
 case "${1:-manual}" in
@@ -150,122 +156,133 @@ if [ ! -s "$KEY_FILE" ]; then
   exit 1
 fi
 
-MODO_PROBAR=0
 ES_AUTO=0
 ORIGEN="gemini"
-RAM_MB=8192
-PICO_BAT=395
-PEND_DM=4
-GPU_PROM=60
-CPU_PROM=55
-ULT_NOTA=85
-ULT_SOC=700
-ULT_DUR=0
-CUR_UCL=25
-CUR_PREV=395
-CUR_REP=80
-CUR_ZIDX=1
+[ "${1:-}" = "auto" ] && ES_AUTO=1
+[ -n "${1:-}" ] && ORIGEN="gemini_${1}"
 
-if [ "${1:-}" = "--probar" ]; then
-  MODO_PROBAR=1
-  RAM_MB="${2:-11351}"
-  PICO_BAT="${3:-425}"
-  PEND_DM="${4:-12}"
-  GPU_PROM="${5:-72}"
-  CPU_PROM="${6:-65}"
-  ULT_NOTA="${7:-48}"
-  ULT_SOC="${8:-840}"
-  ULT_DUR="${9:-210}"
-else
-  [ "${1:-}" = "auto" ] && ES_AUTO=1
-  [ -n "${1:-}" ] && ORIGEN="gemini_${1}"
-
-  # Guardias ultra-rapidas para modo automatico (0 WASM, 0 red si no aplica)
-  if [ "$ES_AUTO" -eq 1 ]; then
-    NOW_S=$(date +%s 2>/dev/null || echo 0)
-    LAST_S=0
-    [ -s "$COOL_FILE" ] && IFS= read -r LAST_S < "$COOL_FILE"
-    if [ $((NOW_S - LAST_S)) -lt "$COOLDOWN_S" ]; then
-      rm -f "$FLAG_FILE"
-      printf '{"ok":true,"omitido":"cooldown"}\n'
-      exit 0
-    fi
-    if [ "$(leer_hoy_cnt)" -ge "$MAX_AUTO_DIA" ]; then
-      rm -f "$FLAG_FILE"
-      printf '{"ok":true,"omitido":"tope_diario"}\n'
-      exit 0
-    fi
-    if bateria_critica; then
-      rm -f "$FLAG_FILE"
-      printf '{"ok":true,"omitido":"bateria_baja"}\n'
-      exit 0
-    fi
-  fi
-
-  # Leer estado actual (detecta si estas jugando + perfil activo para ajuste diferencial)
-  EST_JSON=$("$CTL" estado 2>/dev/null || true)
-  if [ "$ES_AUTO" -eq 1 ] && printf '%s' "$EST_JSON" | grep -q '"soc_efectivo":"juegos"'; then
-    # No borrar FLAG_FILE: diferir hasta que salgas del juego
-    printf '{"ok":true,"diferido":"en_juego"}\n'
+if [ "$ES_AUTO" -eq 1 ]; then
+  NOW_S=$(date +%s 2>/dev/null || echo 0)
+  LAST_S=0
+  [ -s "$COOL_FILE" ] && IFS= read -r LAST_S < "$COOL_FILE"
+  if [ $((NOW_S - LAST_S)) -lt "$COOLDOWN_S" ]; then
+    rm -f "$FLAG_FILE"
+    printf '{"ok":true,"omitido":"cooldown"}\n'
     exit 0
   fi
-
-  if [ -n "$EST_JSON" ]; then
-    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_uclamp": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_UCL="$v"
-    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_prev_bat": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_PREV="$v"
-    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_techo_rep": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_REP="$v"
-    v=$(printf '%s\n' "$EST_JSON" | sed -n 's/.*"cronos_zram_idx": *\([0-9][0-9]*\).*/\1/p' | head -n 1); [ -n "$v" ] && CUR_ZIDX="$v"
-  fi
-
-  if [ "$ES_AUTO" -eq 1 ] && ! tiene_red; then
+  if [ "$(leer_hoy_cnt)" -ge "$MAX_AUTO_DIA" ]; then
     rm -f "$FLAG_FILE"
-    respaldo_cronos
-    printf '{"ok":true,"respaldo":"cronos_offline"}\n'
+    printf '{"ok":true,"omitido":"tope_diario"}\n'
     exit 0
   fi
-
-  if [ -s "$MOD/huella.txt" ]; then
-    OLD_IFS="$IFS"
-    IFS=','
-    read -r r_ram r_bat r_pend r_gpu r_cpu < "$MOD/huella.txt"
-    IFS="$OLD_IFS"
-    [ -n "$r_ram" ] && RAM_MB="$r_ram"
-    [ -n "$r_bat" ] && PICO_BAT="$r_bat"
-    [ -n "$r_pend" ] && PEND_DM="$r_pend"
-    [ -n "$r_gpu" ] && GPU_PROM="$r_gpu"
-    [ -n "$r_cpu" ] && CPU_PROM="$r_cpu"
-  fi
-
-  H_JSON=$("$CTL" historial 2>/dev/null || true)
-  PRIM_SES=$(printf '%s' "$H_JSON" | tr '{' '\n' | grep '"dur_s"' | head -n 1)
-  if [ -n "$PRIM_SES" ]; then
-    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"dur_s": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_DUR="$v"
-    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"pico_soc_d": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_SOC="$v"
-    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"pico_bat_d": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && PICO_BAT="$v"
-    v=$(printf '%s\n' "$PRIM_SES" | sed -n 's/.*"nota": *\([0-9][0-9]*\).*/\1/p'); [ -n "$v" ] && ULT_NOTA="$v"
-  fi
-
-  # Anti-duplicado en modo auto: si la telemetria cuantizada + perfil no cambiaron, ahorrar cuota
-  FIRMA="$((PICO_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_UCL}_${CUR_PREV}_${CUR_REP}_${CUR_ZIDX}"
-  if [ "$ES_AUTO" -eq 1 ]; then
-    ULT_FIRMA=""
-    [ -s "$FIRMA_FILE" ] && IFS= read -r ULT_FIRMA < "$FIRMA_FILE"
-    if [ "$FIRMA" = "$ULT_FIRMA" ]; then
-      rm -f "$FLAG_FILE"
-      printf '{"ok":true,"omitido":"sin_cambios"}\n'
-      exit 0
-    fi
+  if bateria_critica; then
     rm -f "$FLAG_FILE"
-    date +%s > "$COOL_FILE" 2>/dev/null || true
+    printf '{"ok":true,"omitido":"bateria_baja"}\n'
+    exit 0
   fi
 fi
 
-printf '{"ram_mb":%s,"pico_bat":%s,"pend_dm":%s,"gpu_prom":%s,"cpu_prom":%s,"ult_nota":%s,"ult_soc":%s,"ult_dur":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s}\n' \
-  "$RAM_MB" "$PICO_BAT" "$PEND_DM" "$GPU_PROM" "$CPU_PROM" "$ULT_NOTA" "$ULT_SOC" "$ULT_DUR" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" > "$CTX_FILE"
+# 1. Capturar estado EN VIVO del kernel antes de consultar
+EST_JSON=$("$CTL" estado 2>/dev/null || true)
+if [ "$ES_AUTO" -eq 1 ] && printf '%s' "$EST_JSON" | grep -q '"soc_efectivo":"juegos"'; then
+  printf '{"ok":true,"diferido":"en_juego"}\n'
+  exit 0
+fi
+
+if [ "$ES_AUTO" -eq 1 ] && ! tiene_red; then
+  rm -f "$FLAG_FILE"
+  respaldo_cronos
+  printf '{"ok":true,"respaldo":"cronos_offline"}\n'
+  exit 0
+fi
+
+RAM_MB=8192
+LIVE_MODO="diario"
+LIVE_BAT=350
+LIVE_SOC=450
+LIVE_MEM=0
+LIVE_LIM=3072
+LIVE_HUGE=0
+LIVE_PSI="0.00"
+LIVE_CPU=20
+CUR_BG=50
+CUR_SW=100
+CUR_VF=50
+CUR_UCL=25
+CUR_PREV=390
+CUR_REP=80
+CUR_ZIDX=1
+CUR_PERFIL="equilibrado"
+
+if [ -n "$EST_JSON" ]; then
+  v=$(extraer_num "$EST_JSON" ram_mb); [ -n "$v" ] && RAM_MB="$v"
+  v=$(extraer_str "$EST_JSON" soc_efectivo); [ -n "$v" ] && LIVE_MODO="$v"
+  v=$(extraer_num "$EST_JSON" temp_batt_d); [ -n "$v" ] && LIVE_BAT="$v"
+  v=$(extraer_num "$EST_JSON" temp_soc_d); [ -n "$v" ] && LIVE_SOC="$v"
+  v=$(extraer_num "$EST_JSON" mem_mb); [ -n "$v" ] && LIVE_MEM="$v"
+  v=$(extraer_num "$EST_JSON" memlimit_mb); [ -n "$v" ] && LIVE_LIM="$v"
+  v=$(extraer_num "$EST_JSON" huge); [ -n "$v" ] && LIVE_HUGE="$v"
+  v=$(extraer_str "$EST_JSON" psi_avg10); [ -n "$v" ] && LIVE_PSI="$v"
+  v=$(extraer_num "$EST_JSON" cpu_pct); [ -n "$v" ] && LIVE_CPU="$v"
+  v=$(extraer_num "$EST_JSON" bg_diario); [ -n "$v" ] && CUR_BG="$v"
+  v=$(extraer_num "$EST_JSON" vm_swap); [ -n "$v" ] && CUR_SW="$v"
+  v=$(extraer_num "$EST_JSON" vm_vfs); [ -n "$v" ] && CUR_VF="$v"
+  v=$(extraer_num "$EST_JSON" cronos_uclamp); [ -n "$v" ] && CUR_UCL="$v"
+  v=$(extraer_num "$EST_JSON" cronos_prev_bat); [ -n "$v" ] && CUR_PREV="$v"
+  v=$(extraer_num "$EST_JSON" cronos_techo_rep); [ -n "$v" ] && CUR_REP="$v"
+  v=$(extraer_num "$EST_JSON" cronos_zram_idx); [ -n "$v" ] && CUR_ZIDX="$v"
+  v=$(extraer_str "$EST_JSON" perfil); [ -n "$v" ] && CUR_PERFIL="$v"
+fi
+
+# 2. Capturar ultima partida real (si existe)
+ULT_ID=0
+ULT_DUR=0
+ULT_BAT="$LIVE_BAT"
+ULT_SOC="$LIVE_SOC"
+ULT_PEND=0
+ULT_GPU=0
+ULT_CPU="$LIVE_CPU"
+ULT_NOTA=85
+PCT_N1=0
+PCT_N2=0
+
+H_JSON=$("$CTL" historial 2>/dev/null || true)
+PRIM_SES=$(printf '%s' "$H_JSON" | tr '{' '\n' | grep '"dur_s"' | head -n 1)
+if [ -n "$PRIM_SES" ]; then
+  v=$(extraer_num "$PRIM_SES" id); [ -n "$v" ] && ULT_ID="$v"
+  v=$(extraer_num "$PRIM_SES" dur_s); [ -n "$v" ] && ULT_DUR="$v"
+  v=$(extraer_num "$PRIM_SES" pico_bat_d); [ -n "$v" ] && ULT_BAT="$v"
+  v=$(extraer_num "$PRIM_SES" pico_soc_d); [ -n "$v" ] && ULT_SOC="$v"
+  v=$(extraer_num "$PRIM_SES" max_pend_dm); [ -n "$v" ] && ULT_PEND="$v"
+  v=$(extraer_num "$PRIM_SES" gpu_prom); [ -n "$v" ] && ULT_GPU="$v"
+  v=$(extraer_num "$PRIM_SES" cpu_prom); [ -n "$v" ] && ULT_CPU="$v"
+  v=$(extraer_num "$PRIM_SES" nota); [ -n "$v" ] && ULT_NOTA="$v"
+  S_N1=$(extraer_num "$PRIM_SES" s_n1); [ -z "$S_N1" ] && S_N1=0
+  S_N2=$(extraer_num "$PRIM_SES" s_n2); [ -z "$S_N2" ] && S_N2=0
+  if [ "$ULT_DUR" -gt 0 ]; then
+    PCT_N1=$((S_N1 * 100 / ULT_DUR))
+    PCT_N2=$((S_N2 * 100 / ULT_DUR))
+  fi
+fi
+
+FIRMA="${LIVE_MODO}_$((ULT_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_BG}_${CUR_SW}_${CUR_UCL}_${CUR_REP}"
+if [ "$ES_AUTO" -eq 1 ]; then
+  ULT_FIRMA=""
+  [ -s "$FIRMA_FILE" ] && IFS= read -r ULT_FIRMA < "$FIRMA_FILE"
+  if [ "$FIRMA" = "$ULT_FIRMA" ]; then
+    rm -f "$FLAG_FILE"
+    printf '{"ok":true,"omitido":"sin_cambios"}\n'
+    exit 0
+  fi
+  rm -f "$FLAG_FILE"
+  date +%s > "$COOL_FILE" 2>/dev/null || true
+fi
+
+printf '{"ram_mb":%s,"live_modo":"%s","live_bat":%s,"live_soc":%s,"live_mem":%s,"live_lim":%s,"live_huge":%s,"live_psi":"%s","live_cpu":%s,"cur_bg":%s,"cur_sw":%s,"cur_vf":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s,"ult_id":%s,"ult_dur":%s,"ult_bat":%s,"ult_soc":%s,"ult_pend":%s,"ult_gpu":%s,"ult_cpu":%s,"ult_nota":%s,"pct_n1":%s,"pct_n2":%s}\n' \
+  "$RAM_MB" "$LIVE_MODO" "$LIVE_BAT" "$LIVE_SOC" "$LIVE_MEM" "$LIVE_LIM" "$LIVE_HUGE" "$LIVE_PSI" "$LIVE_CPU" "$CUR_BG" "$CUR_SW" "$CUR_VF" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" "$ULT_ID" "$ULT_DUR" "$ULT_BAT" "$ULT_SOC" "$ULT_PEND" "$ULT_GPU" "$ULT_CPU" "$ULT_NOTA" "$PCT_N1" "$PCT_N2" > "$CTX_FILE"
 
 MAX_INT=3
 [ "$ES_AUTO" -eq 1 ] && MAX_INT=2
-
 INTENTO=1
 SAL=""
 while [ "$INTENTO" -le "$MAX_INT" ]; do
@@ -293,34 +310,66 @@ case "$SAL" in
     REP="$4"
     ZIDX="$5"
     CPROJ="$6"
-    MODELO_USADO=$(limpiar_json "$7")
-    DIAG=$(limpiar_json "$8")
-    printf '%s\n' "$DIAG" > "$DIAG_FILE"
-    chmod 0644 "$DIAG_FILE"
-
-    if [ "$MODO_PROBAR" -eq 1 ]; then
-      printf '{"ok":true,"modo":"probar","ia_modelo":"%s","ia_diag":"%s","uclamp_min":%s,"prev_bat_d":%s,"techo_rep":%s,"zram_idx":%s,"calor_proj":%s}\n' \
-        "$MODELO_USADO" "$DIAG" "$UCL" "$PREV" "$REP" "$ZIDX" "$CPROJ"
-      exit 0
-    fi
+    BG="$7"
+    VSW="$8"
+    VVF="$9"
+    shift 9
+    COMP="$1"
+    MODELO_USADO=$(limpiar_json "$2")
+    RAZON=$(limpiar_json "$3")
 
     if [ "$ES_AUTO" -eq 1 ]; then
       sumar_hoy_cnt
       printf '%s\n' "$FIRMA" > "$FIRMA_FILE"
     fi
 
-    RES=$("$CTL" calibrar "${ORIGEN},1,0,100,${UCL},${PREV},${REP},${ZIDX},${CPROJ}")
+    # 3. Aplicar cambios reales al gobernador en orden
+    "$CTL" calibrar "${ORIGEN},1,0,100,${UCL},${PREV},${REP},${ZIDX},${CPROJ}" >/dev/null 2>&1
+
     OBJ_PERFIL=""
     case "$ZIDX" in
       0) OBJ_PERFIL="suave" ;;
       1) OBJ_PERFIL="equilibrado" ;;
       2) OBJ_PERFIL="agresivo" ;;
     esac
-    ACT_PERFIL=""
-    [ -f "$MOD/perfil.txt" ] && read -r ACT_PERFIL < "$MOD/perfil.txt"
-    if [ -n "$OBJ_PERFIL" ] && [ "$ACT_PERFIL" != "$OBJ_PERFIL" ]; then
+    if [ -n "$OBJ_PERFIL" ] && [ "$CUR_PERFIL" != "$OBJ_PERFIL" ]; then
       "$CTL" perfil "$OBJ_PERFIL" >/dev/null 2>&1
     fi
+
+    RES=$("$CTL" ajustar_ia "${BG},${VSW},${VVF},${COMP}")
+
+    # 4. Verificar lectura real DESPUES y construir diff factual del kernel
+    NEW_BG=$(extraer_num "$RES" bg_diario); [ -z "$NEW_BG" ] && NEW_BG="$CUR_BG"
+    NEW_SW=$(extraer_num "$RES" vm_swap); [ -z "$NEW_SW" ] && NEW_SW="$CUR_SW"
+    NEW_VF=$(extraer_num "$RES" vm_vfs); [ -z "$NEW_VF" ] && NEW_VF="$CUR_VF"
+    NEW_PERFIL=$(extraer_str "$RES" perfil); [ -z "$NEW_PERFIL" ] && NEW_PERFIL="$CUR_PERFIL"
+    NEW_UCL=$(extraer_num "$RES" cronos_uclamp); [ -z "$NEW_UCL" ] && NEW_UCL="$CUR_UCL"
+    NEW_PREV=$(extraer_num "$RES" cronos_prev_bat); [ -z "$NEW_PREV" ] && NEW_PREV="$CUR_PREV"
+    NEW_REP=$(extraer_num "$RES" cronos_techo_rep); [ -z "$NEW_REP" ] && NEW_REP="$CUR_REP"
+
+    DIFF=""
+    add_diff() {
+      if [ -z "$DIFF" ]; then DIFF="$1"; else DIFF="$DIFF · $1"; fi
+    }
+    [ "$CUR_BG" != "$NEW_BG" ] && add_diff "bg ${CUR_BG}->${NEW_BG}%"
+    if [ "$CUR_SW" != "$NEW_SW" ] || [ "$CUR_VF" != "$NEW_VF" ]; then
+      add_diff "VM ${CUR_SW}/${CUR_VF}->${NEW_SW}/${NEW_VF}"
+    fi
+    [ "$CUR_PERFIL" != "$NEW_PERFIL" ] && add_diff "ZRAM ${CUR_PERFIL}->${NEW_PERFIL}"
+    [ "$COMP" = "1" ] && add_diff "ZRAM compactado"
+    if [ "$CUR_UCL" != "$NEW_UCL" ] || [ "$CUR_PREV" != "$NEW_PREV" ] || [ "$CUR_REP" != "$NEW_REP" ]; then
+      add_diff "Juegos ${CUR_UCL}/${CUR_REP}%->${NEW_UCL}/${NEW_REP}%"
+    fi
+
+    if [ -n "$DIFF" ]; then
+      DIAG="Aplicado: ${DIFF} | ${RAZON}"
+    else
+      DIAG="Sin cambios (optimo) | ${RAZON}"
+    fi
+    DIAG=$(limpiar_json "$DIAG")
+    printf '%s\n' "$DIAG" > "$DIAG_FILE"
+    chmod 0644 "$DIAG_FILE"
+
     if printf '%s' "$RES" | grep -q '"ok":true'; then
       printf '%s,"ia_modelo":"%s","ia_diag":"%s"}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG"
     else
@@ -328,22 +377,16 @@ case "$SAL" in
     fi
     ;;
   ERR\|*)
-    if [ "$ES_AUTO" -eq 1 ]; then
-      respaldo_cronos
-    fi
+    [ "$ES_AUTO" -eq 1 ] && respaldo_cronos
     OLD_IFS="$IFS"
     IFS='|'
     set -- $SAL
     IFS="$OLD_IFS"
-    ERR_COD=$(limpiar_json "$2")
-    ERR_MSG=$(limpiar_json "$3")
-    printf '{"ok":false,"error":"%s","detalle":"%s"}\n' "$ERR_COD" "$ERR_MSG"
+    printf '{"ok":false,"error":"%s","detalle":"%s"}\n' "$(limpiar_json "$2")" "$(limpiar_json "$3")"
     exit 1
     ;;
   *)
-    if [ "$ES_AUTO" -eq 1 ]; then
-      respaldo_cronos
-    fi
+    [ "$ES_AUTO" -eq 1 ] && respaldo_cronos
     printf '{"ok":false,"error":"ia_sin_respuesta"}\n'
     exit 1
     ;;

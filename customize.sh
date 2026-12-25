@@ -175,7 +175,7 @@ for dbf in zram_lux.db zram_lux.db-wal zram_lux.db-shm; do
 done
 
 
-for iaf in ia.key ia_modelo.txt ia_auto.txt; do
+for iaf in ia.key ia_modelo.txt ia_auto.txt ia_tuning.txt; do
   if [ -f "/data/adb/modules/zram_lux/$iaf" ] && [ ! -f "$MODPATH/$iaf" ]; then
     cp -af "/data/adb/modules/zram_lux/$iaf" "$MODPATH/$iaf" 2>/dev/null || true
   fi

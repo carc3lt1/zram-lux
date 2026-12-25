@@ -1,5 +1,14 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.2.0 (2026-12-24)
+
+### Control real del kernel por Copiloto Gemini (Diario y Juegos)
+- Nuevo comando LuxNet `ajustar_ia` en `zram_gobernador.wasm` con efecto inmediato sobre `/dev/cpuctl/background/cpu.uclamp.max` (`bg_diario`), `/proc/sys/vm/swappiness`, `/proc/sys/vm/vfs_cache_pressure` y compactación ZRAM bajo demanda.
+- Persistencia en `ia_tuning.txt` (conservado en OTA por `customize.sh`) respetando el perfil afinado al entrar y salir de Juegos.
+- Escala térmica real en modo predictivo (`term_prev == 1`): `aplicar_cpu_perfil` ahora deriva los topes desde `cronos_uclamp` y `cronos_techo_rep` en lugar de sobreescribirlos con constantes fijas.
+- Contexto dual en vivo (`bin/zram-ia` + `zram_ia.wasm`): evalúa estado actual en tiempo real (modo, batería, SoC, ZRAM, huge, PSI, VM y bg) separado del historial de partidas, eliminando falsas alertas.
+- Salida verificable en la WebUI: compara `zram-ctl estado` antes y después para mostrar el diff real aplicado por el kernel (`Aplicado: ...` o `Sin cambios (optimo)`).
+
 ## v2.1.0 (2026-12-24)
 
 ### Copiloto Gemini opcional (WASM aislado)
