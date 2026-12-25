@@ -31,3 +31,10 @@ juego_activo.txt
 juegos_cache.txt
 juegos_watcher.pid
 juegos_extra.txt
+juegos_auto.txt
+.juegos_dirty
+zram_ia.wasm
+ia_intervalo_min.txt
+ia_memoria.txt
+ia_mem_ctx.txt
+juegos_lista.json

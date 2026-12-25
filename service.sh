@@ -520,6 +520,32 @@ iniciar_gobernador() {
 
 iniciar_gobernador
 
+pantalla_apagada_sh() {
+  local _br_ruta="" _k="" _v="" _cand="" _bv=""
+  if [ -r "$MOD/soc_config.txt" ]; then
+    while IFS='=' read -r _k _v; do
+      case "$_k" in
+        brillo_ruta|ruta_brillo|backlight_ruta|brillo)
+          [ -r "$_v" ] && _br_ruta="$_v" && break
+          ;;
+      esac
+    done < "$MOD/soc_config.txt"
+  fi
+  if [ -z "$_br_ruta" ]; then
+    for _cand in /sys/class/backlight/*/brightness /sys/class/leds/lcd-backlight/brightness; do
+      if [ -r "$_cand" ]; then
+        _br_ruta="$_cand"
+        break
+      fi
+    done
+  fi
+  if [ -n "$_br_ruta" ] && [ -r "$_br_ruta" ]; then
+    IFS= read -r _bv < "$_br_ruta" 2>/dev/null || return 1
+    [ "$_bv" = "0" ] && return 0
+  fi
+  return 1
+}
+
 iniciar_vigilante_ia() {
   local wp="$MOD/ia_watcher.pid"
   if [ -f "$wp" ]; then
@@ -533,15 +559,54 @@ iniciar_vigilante_ia() {
         IFS= read -r _ia_on < "$MOD/ia_auto.txt"
         case "$_ia_on" in
           1*)
-            if [ -f "$MOD/ia_pendiente.flag" ] && [ -f "$MOD/bin/zram-ia" ]; then
-              sh "$MOD/bin/zram-ia" auto >/dev/null 2>&1 || true
+            _int_min=45
+            if [ -s "$MOD/ia_intervalo_min.txt" ]; then
+              IFS= read -r _iv < "$MOD/ia_intervalo_min.txt"
+              case "$_iv" in
+                ''|*[!0-9]*) ;;
+                *)
+                  [ "$_iv" -lt 1 ] && _iv=1
+                  [ "$_iv" -gt 180 ] && _iv=180
+                  _int_min="$_iv"
+                  ;;
+              esac
             fi
-            sleep 60
+            _pant_off=0
+            _eff_min="$_int_min"
+            if pantalla_apagada_sh; then
+              _pant_off=1
+              [ "$_eff_min" -lt 60 ] && _eff_min=60
+            fi
+            _now_s=$(date +%s 2>/dev/null || echo 0)
+            _last_s=0
+            [ -s "$MOD/.ia_ultimo_ts" ] && IFS= read -r _last_s < "$MOD/.ia_ultimo_ts"
+            case "$_last_s" in ''|*[!0-9]*) _last_s=0 ;; esac
+            _esp_s=$((_eff_min * 60 - 5))
+            if [ -f "$MOD/bin/zram-ia" ] && { { [ "$_pant_off" -eq 0 ] && [ -f "$MOD/ia_pendiente.flag" ]; } || [ $((_now_s - _last_s)) -ge "$_esp_s" ]; }; then
+              _ia_res=$(sh "$MOD/bin/zram-ia" auto 2>/dev/null || true)
+              case "$_ia_res" in
+                *bateria_baja*|*tope_diario*)
+                  sleep 180
+                  continue
+                  ;;
+                *en_juego*)
+                  sleep 120
+                  continue
+                  ;;
+              esac
+            fi
+            if [ "$_pant_off" -eq 1 ]; then
+              sleep 60
+            elif [ "$_int_min" -le 5 ]; then
+              sleep 20
+            else
+              sleep 60
+            fi
             continue
             ;;
         esac
       fi
-      sleep 180
+      sleep 120
     done
   ) </dev/null >/dev/null 2>&1 &
   echo "$!" > "$wp"
@@ -604,11 +669,13 @@ construir_cache_juegos() {
     fi
   fi
 
+  sort -u "$tmp" > "$MOD/juegos_auto.txt"
   if [ -s "$MOD/juegos_extra.txt" ]; then
     tr -d '\r \t' < "$MOD/juegos_extra.txt" | sed 's/#.*//; /^$/d' >> "$tmp"
   fi
 
   sort -u "$tmp" > "$cache"
+  rm -f "$MOD/juegos_lista.json"
   rm -f "$tmp"
 }
 
@@ -648,9 +715,14 @@ iniciar_vigilante_juegos() {
     trap 'rm -f "$out" "${out}.tmp"; exit 0' TERM INT EXIT
 
     fallos=0
+    primera=1
     while [ -d "$MOD" ]; do
       t0=$(date +%s 2>/dev/null || echo 0)
-      construir_cache_juegos
+      if [ "$primera" -eq 1 ] && [ -s "$cache" ]; then
+        primera=0
+      else
+        construir_cache_juegos
+      fi
       cargar_juegos_ram
       if [ "$JUEGOS" = "|" ]; then
         rm -f "$out" "${out}.tmp"
@@ -682,7 +754,8 @@ iniciar_vigilante_juegos() {
             *[!a-zA-Z0-9._-]*) continue ;;
           esac
 
-          if [ /data/system/packages.xml -nt "$cache" ] 2>/dev/null || [ "$extra" -nt "$cache" ] 2>/dev/null; then
+          if [ -f "$MOD/.juegos_dirty" ] || [ /data/system/packages.xml -nt "$cache" ] 2>/dev/null ert{}ert{} [ "$extra" -nt "$cache" ] 2>/dev/null; then
+            rm -f "$MOD/.juegos_dirty"
             construir_cache_juegos
             cargar_juegos_ram
           fi

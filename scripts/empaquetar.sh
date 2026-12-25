@@ -47,6 +47,7 @@ ARCHIVOS=(
   bin/zram-ctl
   bin/zram-cronos
   bin/zram-ia
+  bin/zram-juegos
   src/zram_gobernador.lux
   src/zram_cli.lux
   src/zram_ia.lux

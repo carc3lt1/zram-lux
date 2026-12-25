@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Copiloto IA opcional (Gemini API) para ZRAM Lux — control real verificable del kernel
+# Copiloto IA opcional (Gemini API) para ZRAM Lux — control real, cadencia por pantalla y memoria circular
 
 MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 LUX="$MOD/bin/lux"
@@ -8,6 +8,9 @@ CRONOS="$MOD/bin/zram-cronos"
 KEY_FILE="$MOD/ia.key"
 MOD_FILE="$MOD/ia_modelo.txt"
 AUTO_FILE="$MOD/ia_auto.txt"
+INT_FILE="$MOD/ia_intervalo_min.txt"
+MEM_FILE="$MOD/ia_memoria.txt"
+MEM_CTX_FILE="$MOD/ia_mem_ctx.txt"
 DIAG_FILE="$MOD/ia_diagnostico.txt"
 CTX_FILE="$MOD/ia_ctx.json"
 FLAG_FILE="$MOD/ia_pendiente.flag"
@@ -16,8 +19,9 @@ DIA_FILE="$MOD/.ia_dia_cnt"
 FIRMA_FILE="$MOD/.ia_ult_firma"
 
 DEF_MODELO="gemini-3.5-flash-lite"
-COOLDOWN_S=2700
-MAX_AUTO_DIA=4
+DEF_INTERVALO=45
+OFF_INTERVALO=60
+MAX_MEM=12
 
 limpiar_json() {
   printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/["\\]//g; s/  */ /g'
@@ -46,6 +50,66 @@ leer_auto() {
     case "$_a" in 1*) printf '1'; return ;; esac
   fi
   printf '0'
+}
+
+leer_intervalo() {
+  if [ -s "$INT_FILE" ]; then
+    IFS= read -r _iv < "$INT_FILE"
+    case "$_iv" in
+      ''|*[!0-9]*) ;;
+      *)
+        [ "$_iv" -lt 1 ] && _iv=1
+        [ "$_iv" -gt 180 ] && _iv=180
+        printf '%s' "$_iv"
+        return
+        ;;
+    esac
+  fi
+  printf '%s' "$DEF_INTERVALO"
+}
+
+pantalla_apagada() {
+  _br_ruta=""
+  if [ -r "$MOD/soc_config.txt" ]; then
+    while IFS='=' read -r _k _v; do
+      case "$_k" in
+        brillo_ruta|ruta_brillo|backlight_ruta|brillo)
+          [ -r "$_v" ] && _br_ruta="$_v" && break
+          ;;
+      esac
+    done < "$MOD/soc_config.txt"
+  fi
+  if [ -z "$_br_ruta" ]; then
+    for _cand in /sys/class/backlight/*/brightness /sys/class/leds/lcd-backlight/brightness; do
+      if [ -r "$_cand" ]; then
+        _br_ruta="$_cand"
+        break
+      fi
+    done
+  fi
+  if [ -n "$_br_ruta" ] && [ -r "$_br_ruta" ]; then
+    IFS= read -r _bv < "$_br_ruta" 2>/dev/null || return 1
+    case "$_bv" in
+      0) return 0 ;;
+      *) return 1 ;;
+    esac
+  fi
+  return 1
+}
+
+calc_max_dia() {
+  _m=$((1440 / $1))
+  [ "$_m" -lt 6 ] && _m=6
+  [ "$_m" -gt 120 ] && _m=120
+  printf '%s' "$_m"
+}
+
+contar_memoria() {
+  if [ -s "$MEM_FILE" ]; then
+    wc -l < "$MEM_FILE" | tr -d ' '
+  else
+    printf '0'
+  fi
 }
 
 leer_hoy_cnt() {
@@ -90,6 +154,35 @@ respaldo_cronos() {
   [ -f "$CRONOS" ] && sh "$CRONOS" >/dev/null 2>&1 || true
 }
 
+guardar_memoria() {
+  _ts=$(date '+%m-%d %H:%M' 2>/dev/null || echo '00-00 00:00')
+  _tag="man"
+  if [ "$ES_AUTO" -eq 1 ]; then
+    if [ "$PANT_OFF" -eq 1 ]; then _tag="auto-off"; else _tag="auto"; fi
+  fi
+  _zpct=0
+  [ "$LIVE_LIM" -gt 0 ] && _zpct=$((LIVE_MEM * 100 / LIVE_LIM))
+  _bt="$((LIVE_BAT / 10)).$((LIVE_BAT % 10))"
+  _st="$((LIVE_SOC / 10)).$((LIVE_SOC % 10))"
+  _res=$(limpiar_json "$1" | cut -c1-85)
+  _lin="${_ts} [${_tag}] ${LIVE_MODO} b${_bt} s${_st} z${_zpct}% p${LIVE_PSI} | bg${NEW_BG} vm${NEW_SW}/${NEW_VF} u${NEW_UCL}/${NEW_REP} | ${_res}"
+  _tmp="$MOD/.ia_mem.tmp"
+  { [ -s "$MEM_FILE" ] && cat "$MEM_FILE"; printf '%s\n' "$_lin"; } | tail -n "$MAX_MEM" > "$_tmp" && mv -f "$_tmp" "$MEM_FILE"
+  chmod 0644 "$MEM_FILE" 2>/dev/null || true
+}
+
+INT_MIN=$(leer_intervalo)
+PANT_OFF=0
+if pantalla_apagada; then
+  PANT_OFF=1
+fi
+EFF_MIN="$INT_MIN"
+if [ "$PANT_OFF" -eq 1 ] && [ "$EFF_MIN" -lt "$OFF_INTERVALO" ]; then
+  EFF_MIN="$OFF_INTERVALO"
+fi
+COOLDOWN_S=$((EFF_MIN * 60))
+MAX_AUTO_DIA=$(calc_max_dia "$INT_MIN")
+
 case "${1:-manual}" in
   --clave)
     shift
@@ -115,7 +208,7 @@ case "${1:-manual}" in
     exit 0
     ;;
   --borrar-clave)
-    rm -f "$KEY_FILE" "$DIAG_FILE" "$CTX_FILE" "$FLAG_FILE" "$FIRMA_FILE"
+    rm -f "$KEY_FILE" "$DIAG_FILE" "$CTX_FILE" "$MEM_CTX_FILE" "$FLAG_FILE" "$FIRMA_FILE"
     printf '{"ok":true,"ia_key_ok":0,"ia_auto":%s,"ia_modelo":"%s","ia_diag":""}\n' "$(leer_auto)" "$(limpiar_json "$(leer_modelo)")"
     exit 0
     ;;
@@ -134,7 +227,27 @@ case "${1:-manual}" in
     [ "$1" = "1" ] && A_VAL="1"
     printf '%s\n' "$A_VAL" > "$AUTO_FILE"
     chmod 0644 "$AUTO_FILE"
-    printf '{"ok":true,"ia_auto":%s}\n' "$A_VAL"
+    printf '{"ok":true,"ia_auto":%s,"ia_intervalo":%s}\n' "$A_VAL" "$INT_MIN"
+    exit 0
+    ;;
+  --intervalo)
+    shift
+    V_MIN=$(printf '%s' "$1" | tr -cd '0-9')
+    if [ -z "$V_MIN" ]; then
+      printf '{"ok":false,"error":"intervalo_invalido"}\n'
+      exit 1
+    fi
+    [ "$V_MIN" -lt 1 ] && V_MIN=1
+    [ "$V_MIN" -gt 180 ] && V_MIN=180
+    printf '%s\n' "$V_MIN" > "$INT_FILE"
+    chmod 0644 "$INT_FILE"
+    NEW_MAX=$(calc_max_dia "$V_MIN")
+    printf '{"ok":true,"ia_intervalo":%s,"ia_max_dia":%s}\n' "$V_MIN" "$NEW_MAX"
+    exit 0
+    ;;
+  --limpiar-memoria)
+    rm -f "$MEM_FILE" "$MEM_CTX_FILE" "$FIRMA_FILE"
+    printf '{"ok":true,"ia_mem_n":0,"ia_mem_max":%s}\n' "$MAX_MEM"
     exit 0
     ;;
   --estado)
@@ -142,10 +255,11 @@ case "${1:-manual}" in
     [ -s "$KEY_FILE" ] && K_OK=1
     A_ON=$(leer_auto)
     HOY_CNT=$(leer_hoy_cnt)
+    MEM_N=$(contar_memoria)
     DIAG=""
     [ -s "$DIAG_FILE" ] && DIAG=$(limpiar_json "$(head -n 1 "$DIAG_FILE")")
-    printf '{"ok":true,"ia_key_ok":%s,"ia_auto":%s,"ia_hoy":%s,"ia_max_dia":%s,"ia_modelo":"%s","ia_diag":"%s"}\n' \
-      "$K_OK" "$A_ON" "$HOY_CNT" "$MAX_AUTO_DIA" "$(limpiar_json "$(leer_modelo)")" "$DIAG"
+    printf '{"ok":true,"ia_key_ok":%s,"ia_auto":%s,"ia_hoy":%s,"ia_max_dia":%s,"ia_intervalo":%s,"ia_int_efectivo":%s,"ia_pantalla_off":%s,"ia_mem_n":%s,"ia_mem_max":%s,"ia_modelo":"%s","ia_diag":"%s"}\n' \
+      "$K_OK" "$A_ON" "$HOY_CNT" "$MAX_AUTO_DIA" "$INT_MIN" "$EFF_MIN" "$PANT_OFF" "$MEM_N" "$MAX_MEM" "$(limpiar_json "$(leer_modelo)")" "$DIAG"
     exit 0
     ;;
 esac
@@ -165,8 +279,9 @@ if [ "$ES_AUTO" -eq 1 ]; then
   NOW_S=$(date +%s 2>/dev/null || echo 0)
   LAST_S=0
   [ -s "$COOL_FILE" ] && IFS= read -r LAST_S < "$COOL_FILE"
-  if [ $((NOW_S - LAST_S)) -lt "$COOLDOWN_S" ]; then
-    rm -f "$FLAG_FILE"
+  case "$LAST_S" in ''|*[!0-9]*) LAST_S=0 ;; esac
+  if [ $((NOW_S - LAST_S)) -lt $((COOLDOWN_S - 5)) ]; then
+    [ "$PANT_OFF" -eq 0 ] && rm -f "$FLAG_FILE"
     printf '{"ok":true,"omitido":"cooldown"}\n'
     exit 0
   fi
@@ -187,6 +302,20 @@ EST_JSON=$("$CTL" estado 2>/dev/null || true)
 if [ "$ES_AUTO" -eq 1 ] && printf '%s' "$EST_JSON" | grep -q '"soc_efectivo":"juegos"'; then
   printf '{"ok":true,"diferido":"en_juego"}\n'
   exit 0
+fi
+
+# Respaldo de deteccion de pantalla apagada via gobernador (si sysfs brillo no fue legible)
+if [ "$PANT_OFF" -eq 0 ] && { printf '%s' "$EST_JSON" | grep -q '"pantalla_on":0' || printf '%s' "$EST_JSON" | grep -q '"soc_efectivo":"reposo"'; }; then
+  PANT_OFF=1
+  if [ "$ES_AUTO" -eq 1 ]; then
+    EFF_MIN="$INT_MIN"
+    [ "$EFF_MIN" -lt "$OFF_INTERVALO" ] && EFF_MIN="$OFF_INTERVALO"
+    COOL_OFF=$((EFF_MIN * 60))
+    if [ $((NOW_S - LAST_S)) -lt $((COOL_OFF - 5)) ]; then
+      printf '{"ok":true,"omitido":"cooldown_reposo"}\n'
+      exit 0
+    fi
+  fi
 fi
 
 if [ "$ES_AUTO" -eq 1 ] && ! tiene_red; then
@@ -265,17 +394,33 @@ if [ -n "$PRIM_SES" ]; then
   fi
 fi
 
-FIRMA="${LIVE_MODO}_$((ULT_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_BG}_${CUR_SW}_${CUR_UCL}_${CUR_REP}"
+FIRMA="${LIVE_MODO}_$((LIVE_BAT / 15))_$((LIVE_MEM / 256))_$((LIVE_HUGE / 5000))_${ULT_ID}_$((ULT_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_BG}_${CUR_SW}_${CUR_UCL}_${CUR_REP}"
 if [ "$ES_AUTO" -eq 1 ]; then
   ULT_FIRMA=""
   [ -s "$FIRMA_FILE" ] && IFS= read -r ULT_FIRMA < "$FIRMA_FILE"
-  if [ "$FIRMA" = "$ULT_FIRMA" ]; then
-    rm -f "$FLAG_FILE"
+  if [ "$FIRMA" = "$ULT_FIRMA" ] && [ ! -f "$FLAG_FILE" ]; then
+    date +%s > "$COOL_FILE" 2>/dev/null || true
     printf '{"ok":true,"omitido":"sin_cambios"}\n'
     exit 0
   fi
   rm -f "$FLAG_FILE"
   date +%s > "$COOL_FILE" 2>/dev/null || true
+fi
+
+# Preparar contexto y memoria aplanada (ultimas 12 acciones) para zram_ia.wasm
+rm -f "$MEM_CTX_FILE"
+if [ -s "$MEM_FILE" ]; then
+  _mflat=""
+  while IFS= read -r _ml; do
+    _ml=$(limpiar_json "$_ml")
+    [ -z "$_ml" ] && continue
+    if [ -z "$_mflat" ]; then
+      _mflat="$_ml"
+    else
+      _mflat="${_mflat} ; ${_ml}"
+    fi
+  done < "$MEM_FILE"
+  [ -n "$_mflat" ] && printf '%s\n' "$_mflat" | cut -c1-1800 > "$MEM_CTX_FILE"
 fi
 
 printf '{"ram_mb":%s,"live_modo":"%s","live_bat":%s,"live_soc":%s,"live_mem":%s,"live_lim":%s,"live_huge":%s,"live_psi":"%s","live_cpu":%s,"cur_bg":%s,"cur_sw":%s,"cur_vf":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s,"ult_id":%s,"ult_dur":%s,"ult_bat":%s,"ult_soc":%s,"ult_pend":%s,"ult_gpu":%s,"ult_cpu":%s,"ult_nota":%s,"pct_n1":%s,"pct_n2":%s}\n' \
@@ -297,7 +442,7 @@ while [ "$INTENTO" -le "$MAX_INT" ]; do
       ;;
   esac
 done
-rm -f "$CTX_FILE"
+rm -f "$CTX_FILE" "$MEM_CTX_FILE"
 
 case "$SAL" in
   OK\|*)
@@ -369,9 +514,11 @@ case "$SAL" in
     DIAG=$(limpiar_json "$DIAG")
     printf '%s\n' "$DIAG" > "$DIAG_FILE"
     chmod 0644 "$DIAG_FILE"
+    guardar_memoria "$DIAG"
+    MEM_N=$(contar_memoria)
 
     if printf '%s' "$RES" | grep -q '"ok":true'; then
-      printf '%s,"ia_modelo":"%s","ia_diag":"%s"}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG"
+      printf '%s,"ia_modelo":"%s","ia_diag":"%s","ia_mem_n":%s,"ia_mem_max":%s}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG" "$MEM_N" "$MAX_MEM"
     else
       printf '%s\n' "$RES"
     fi

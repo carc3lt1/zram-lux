@@ -142,8 +142,8 @@ if [ "$MODO_ROOT" = "temporal" ]; then
     mkdir -p "$ACTIVO"
     rm -f "$ACTIVO/bin/lux" "$ACTIVO/zram_gobernador.wasm" "$ACTIVO/zram_cli.wasm"
     cp -af "$MODPATH/." "$ACTIVO/"
-    chmod 0755 "$ACTIVO/bin/lux" "$ACTIVO/bin/zram-ctl" "$ACTIVO/service.sh" "$ACTIVO/uninstall.sh"
-chmod 0755 "$MODPATH/bin/zram-cronos" 2>/dev/null
+    chmod 0755 "$ACTIVO/bin/lux" "$ACTIVO/bin/zram-ctl" "$ACTIVO/bin/zram-juegos" "$ACTIVO/service.sh" "$ACTIVO/uninstall.sh" 2>/dev/null
+chmod 0755 "$MODPATH/bin/zram-cronos" "$MODPATH/bin/zram-ia" "$MODPATH/bin/zram-juegos" 2>/dev/null
   fi
 
   cat << 'TMPEOF' > /data/local/tmp/zram-lux-activar.sh
@@ -175,7 +175,7 @@ for dbf in zram_lux.db zram_lux.db-wal zram_lux.db-shm; do
 done
 
 
-for iaf in ia.key ia_modelo.txt ia_auto.txt ia_tuning.txt juegos_extra.txt; do
+for iaf in ia.key ia_modelo.txt ia_auto.txt ia_tuning.txt ia_intervalo_min.txt ia_memoria.txt juegos_extra.txt; do
   if [ -f "/data/adb/modules/zram_lux/$iaf" ] && [ ! -f "$MODPATH/$iaf" ]; then
     cp -af "/data/adb/modules/zram_lux/$iaf" "$MODPATH/$iaf" 2>/dev/null || true
   fi

@@ -1,5 +1,14 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.4.0 (2026-12-25)
+
+### Gestor de juegos en WebUI y Caja Negra identificada por juego
+- **Caja Negra con nombre del juego:** migración automática sin pérdida en `zram_lux.db` (`juego_pkg`); cada partida muestra el juego detectado junto a su paquete.
+- **Listado de juegos conocidos y manuales (`bin/zram-juegos`):** la pestaña CPU/GPU muestra los juegos detectados automáticamente por Android (`juegos_auto.txt`), los agregados manualmente (`juegos_extra.txt`) con botón para quitar y un cuadro para añadir emuladores o APKs sin bandera `GAME`.
+- **Frecuencia Auto ajustable por minuto (`1–180 min`):** barra deslizable en la WebUI (`ia_intervalo_min.txt`, preservada en OTA) con tope diario dinámico, pausa durante partidas y paso automático a 60 min al apagar pantalla (restaurando tu valor al encenderla).
+- **Memoria circular del Copiloto (`ia_memoria.txt`):** conserva las últimas 12 interacciones resumidas (telemetría + ajuste aplicado) para dar contexto a Gemini y evitar oscilaciones, con botón para reiniciarla desde la WebUI.
+- **Recarga en caliente sin reiniciar:** cualquier paquete agregado o quitado desde la WebUI refresca al vigilante por eventos de forma inmediata mediante `.juegos_dirty`.
+
 ## v2.3.0 (2026-12-25)
 
 ### Detección universal de juegos en 3 capas (0% falsos positivos en PiP)

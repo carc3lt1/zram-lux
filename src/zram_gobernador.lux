@@ -520,7 +520,7 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.3.0
+// Caja Negra SQLite + Calibracion Cronos v2.4.0
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
@@ -541,6 +541,7 @@ sea cronos_zram_idx = 1
 sea cronos_cproj = 0
 
 sea ses_activa = 0
+sea ses_pkg = ""
 sea ses_ini_ms = 0
 sea ses_dur_s = 0
 sea ses_pico_bat = 0
@@ -566,7 +567,11 @@ intentar {
         sea r_syn = db_ejecutar(db_id, "PRAGMA synchronous=NORMAL", [])
     } capturar e_syn {
     }
-    sea r_t1 = db_ejecutar(db_id, "CREATE TABLE IF NOT EXISTS sesiones_juego (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, dur_s INTEGER, pico_bat_d INTEGER, pico_soc_d INTEGER, max_pend_dm INTEGER, gpu_prom INTEGER, cpu_prom INTEGER, s_n0 INTEGER, s_prev INTEGER, s_n1 INTEGER, s_n2 INTEGER, chg_pausado INTEGER, zram_ahorro_mb INTEGER, nota INTEGER)", [])
+    sea r_t1 = db_ejecutar(db_id, "CREATE TABLE IF NOT EXISTS sesiones_juego (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, dur_s INTEGER, pico_bat_d INTEGER, pico_soc_d INTEGER, max_pend_dm INTEGER, gpu_prom INTEGER, cpu_prom INTEGER, s_n0 INTEGER, s_prev INTEGER, s_n1 INTEGER, s_n2 INTEGER, chg_pausado INTEGER, zram_ahorro_mb INTEGER, nota INTEGER, juego_pkg TEXT DEFAULT '')", [])
+    intentar {
+        sea r_mig = db_ejecutar(db_id, "ALTER TABLE sesiones_juego ADD COLUMN juego_pkg TEXT DEFAULT ''", [])
+    } capturar e_mig {
+    }
     sea r_t2 = db_ejecutar(db_id, "CREATE TABLE IF NOT EXISTS calibracion_cronos (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, origen TEXT, universos INTEGER, colapsados INTEGER, puntuacion INTEGER, uclamp_min INTEGER, prev_bat_d INTEGER, techo_rep INTEGER, zram_idx INTEGER, calor_proj INTEGER)", [])
     sea cnt_s = db_consultar_uno(db_id, "SELECT COUNT(*) AS n FROM sesiones_juego", [])
     ses_total_guardadas = a_entero(cnt_s["n"])
@@ -1168,7 +1173,7 @@ mientras 1 == 1 {
                         si db_ok == 1 {
                             si cache_hist_sucio == 1 {
                                 intentar {
-                                    cache_hist_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota FROM sesiones_juego ORDER BY id DESC LIMIT 5", [])
+                                    cache_hist_ses = db_consultar(db_id, "SELECT id, ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota, COALESCE(juego_pkg, '') AS juego_pkg FROM sesiones_juego ORDER BY id DESC LIMIT 5", [])
                                     cache_hist_sucio = 0
                                 } capturar e_hist {
                                 }
@@ -1323,7 +1328,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.3.0\""
+                    j = j + ",\"version\":\"v2.4.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1978,6 +1983,24 @@ mientras 1 == 1 {
             si pantalla_off == 0 { en_partida = 1 }
         }
         si en_partida == 1 {
+            si ses_activa == 0 || longitud(ses_pkg) == 0 {
+                sea pkg_leido = ""
+                si existe_archivo(RUTA_JUEGO_ACTIVO) {
+                    intentar {
+                        sea jp_raw = recortar(leer_archivo(RUTA_JUEGO_ACTIVO))
+                        sea jp_p = dividir(jp_raw, "|")
+                        si longitud(jp_p) >= 2 && jp_p[0] == "1" {
+                            pkg_leido = jp_p[1]
+                        }
+                    } capturar e_jp {
+                    }
+                }
+                si ses_activa == 0 {
+                    ses_pkg = pkg_leido
+                } sino {
+                    si longitud(pkg_leido) > 0 { ses_pkg = pkg_leido }
+                }
+            }
             sea s_tsoc = leer_temp_mc(ruta_therm_soc) / 100
             sea s_gload = 0
             si gpu_backend == "ged" { s_gload = leer_col_mm(gpu_dir + "/gpu_utilization", 0) }
@@ -2037,7 +2060,7 @@ mientras 1 == 1 {
                         si nota_s < 10 { nota_s = 10 }
                         si nota_s > 100 { nota_s = 100 }
                         intentar {
-                            sea r_ins = db_ejecutar(db_id, "INSERT INTO sesiones_juego (ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ses_ini_ms), a_texto(ses_dur_s), a_texto(ses_pico_bat), a_texto(ses_pico_soc), a_texto(ses_max_pend), a_texto(g_pr), a_texto(c_pr), a_texto(ses_s_n0), a_texto(ses_s_prev), a_texto(ses_s_n1), a_texto(ses_s_n2), a_texto(ses_chg_paus), a_texto(ah_ses), a_texto(nota_s)])
+                            sea r_ins = db_ejecutar(db_id, "INSERT INTO sesiones_juego (ts_ms, dur_s, pico_bat_d, pico_soc_d, max_pend_dm, gpu_prom, cpu_prom, s_n0, s_prev, s_n1, s_n2, chg_pausado, zram_ahorro_mb, nota, juego_pkg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [a_texto(ses_ini_ms), a_texto(ses_dur_s), a_texto(ses_pico_bat), a_texto(ses_pico_soc), a_texto(ses_max_pend), a_texto(g_pr), a_texto(c_pr), a_texto(ses_s_n0), a_texto(ses_s_prev), a_texto(ses_s_n1), a_texto(ses_s_n2), a_texto(ses_chg_paus), a_texto(ah_ses), a_texto(nota_s), ses_pkg])
                             ses_total_guardadas = ses_total_guardadas + 1
                             intentar {
                                 sea ia_auto_txt = recortar(leer_archivo("/data/adb/modules/zram_lux/ia_auto.txt"))

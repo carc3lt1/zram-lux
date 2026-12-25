@@ -11,6 +11,7 @@
       --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    button, input, summary, label { touch-action: manipulation; }
     body {
       margin: 0;
       padding: calc(env(safe-area-inset-top, 16px) + 14px) 14px calc(env(safe-area-inset-bottom, 16px) + 18px);
@@ -33,7 +34,7 @@
     .tab-btn { padding: 10px; border-radius: 12px; font-size: 13px; font-weight: 700; }
     .panel { display: none; flex-direction: column; gap: 12px; }
     .panel.show { display: flex; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; contain: layout style; }
     .card-t { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
     .hero { display: flex; justify-content: space-between; align-items: baseline; }
     .big { font-size: 26px; font-weight: 700; }
@@ -85,13 +86,24 @@
     .cap-tag{font-size:11px;font-family:monospace;padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:var(--muted)}
     .cr-actions{display:flex;gap:8px;margin-top:12px}
     .cr-actions button{flex:1}
+  
+    .j-form{display:flex;gap:8px;margin-top:10px}
+    .j-form input{flex:1;min-width:0;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;color:inherit;font-size:12px}
+    .j-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .j-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;font-size:11px;background:rgba(99,179,237,.12);border:1px solid rgba(99,179,237,.28);color:#cfe9ff}
+    .j-chip button{background:none;border:none;color:#ff9b9b;font-weight:700;cursor:pointer;padding:0 2px;font-size:13px;line-height:1}
+    .j-det{margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
+    .j-det summary{cursor:pointer;font-size:12px;opacity:.85;user-select:none}
+    .j-auto-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;max-height:165px;overflow-y:auto}
+    .j-tag{padding:3px 8px;border-radius:8px;font-size:11px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);opacity:.88;word-break:break-all}
+    .ses-pkg{font-size:11px;opacity:.78;margin-top:2px;color:#9fd3ff;word-break:break-all}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.3.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.4.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -239,6 +251,26 @@
         </div>
         <div class="p-desc" id="socDesc">Auto: Diario cotidiano · Juegos al detectar 3D sostenido · Reposo al apagar pantalla</div>
       </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div class="card-t" style="margin:0">Juegos conocidos (Auto + Manual)</div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="pill" id="juegosCntPill">--</span>
+            <button class="pill" style="cursor:pointer;border:1px solid rgba(255,255,255,.15)" onclick="refrescarJuegos()">Reescanear</button>
+          </div>
+        </div>
+        <div class="p-desc" style="margin-top:6px">Agrega paquetes de emuladores o APKs sin etiqueta GAME (ej. com.paquete.app). Se aplican al instante sin reiniciar.</div>
+        <div class="j-form">
+          <input id="inpJuegoPkg" type="text" placeholder="com.paquete.emulador" autocapitalize="off" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')agregarJuego()">
+          <button class="pill ok" style="cursor:pointer;padding:8px 14px" onclick="agregarJuego()">Agregar</button>
+        </div>
+        <div id="juegosExtraBox" class="j-chips"></div>
+        <details class="j-det" id="juegosDet" ontoggle="renderJuegosAutoSiAbierto()">
+          <summary id="juegosAutoSum">Ver juegos detectados automáticamente (0)</summary>
+          <div id="juegosAutoBox" class="j-auto-list"></div>
+        </details>
+      </div>
+
     </div>
 
     
@@ -293,11 +325,29 @@
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
           <input id="iaModeloInput" type="text" value="gemini-3.5-flash-lite" style="flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid #2a3444;background:#0f141c;color:#cbd5e1;font-size:12px">
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#cbd5e1;white-space:nowrap">
-            <input type="checkbox" id="iaAutoChk" onchange="toggleAutoIA()" style="width:18px;height:18px;accent-color:#3b82f6;cursor:pointer"> Auto (&lt;70)
+            <input type="checkbox" id="iaAutoChk" onchange="toggleAutoIA()" style="width:18px;height:18px;accent-color:#3b82f6;cursor:pointer"> Auto
           </label>
         </div>
+        <div style="margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span style="font-size:12px;color:#cbd5e1">Frecuencia Auto</span>
+            <span class="pill" id="iaIntLbl">Cada 45 min</span>
+          </div>
+          <input id="iaIntRange" type="range" min="1" max="180" step="1" value="45"
+            oninput="previewIntervaloIA(this.value)" onchange="guardarIntervaloIA(this.value)"
+            style="width:100%;margin-top:8px;accent-color:#3b82f6;cursor:pointer">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:2px">
+            <span>1 min</span>
+            <span>Pantalla apagada: 60 min · Pausa en juego</span>
+            <span>180 min</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)">
+            <span id="iaMemLbl" style="font-size:11px;color:#94a3b8">Memoria IA: 0/12 interacciones</span>
+            <button type="button" onclick="limpiarMemoriaIA()" style="padding:4px 9px;border-radius:8px;border:1px solid #4c2b2b;background:#261313;color:#fca5a5;font-size:11px;cursor:pointer">Limpiar memoria</button>
+          </div>
+        </div>
         <div style="display:flex;gap:8px;margin-top:10px">
-          <button type="button" id="btnIA" onclick="optimizarConIA()" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid #2563eb;background:#172554;color:#93c5fd;font-weight:600">Optimizar con Gemini</button>
+          <button type="button" id="btnIA" onclick="Promise.resolve(optimizarConIA()).finally(() => cargarEstadoIA())" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid #2563eb;background:#172554;color:#93c5fd;font-weight:600">Optimizar con Gemini</button>
         </div>
       </div>
 
@@ -332,6 +382,12 @@
   <script>
     const CTL = '/data/adb/modules/zram_lux/bin/zram-ctl';
     const CRONOS_BIN = '/data/adb/modules/zram_lux/bin/zram-cronos';
+    const JUEGOS_BIN = '/data/adb/modules/zram_lux/bin/zram-juegos';
+    let juegosCargados = false;
+    let cargandoJuegos = false;
+    let ultJuegosRaw = '';
+    let ultJuegosAuto = [];
+    let autoRenderizado = false;
     let cargandoHist = false;
     let ultSesN = -1;
     let tabActual = 'zram';
@@ -354,6 +410,7 @@
     };
 
     function verTab(t) {
+      if (tabActual === t) return;
       tabActual = t;
       document.getElementById('tabZramBtn').classList.toggle('active', t === 'zram');
       document.getElementById('tabSocBtn').classList.toggle('active', t === 'soc');
@@ -361,8 +418,24 @@
       document.getElementById('panelZram').classList.toggle('show', t === 'zram');
       document.getElementById('panelSoc').classList.toggle('show', t === 'soc');
       document.getElementById('panelCronos').classList.toggle('show', t === 'cronos');
-      if (t === 'cronos') { setTimeout(cargarEstadoIA, 60); }
-      if (t === 'cronos' && (histCargadoSesN === -1 || (ultSesN >= 0 && histCargadoSesN !== ultSesN))) setTimeout(() => cargarHistorial(false), 120);
+
+      if (t === 'soc' && !juegosCargados) {
+        requestAnimationFrame(() => setTimeout(() => {
+          if (tabActual === 'soc' && !juegosCargados) {
+            if (ocupado) setTimeout(() => cargarJuegos(false), 260);
+            else cargarJuegos(false);
+          }
+        }, 200));
+      }
+      if (t === 'cronos') {
+        requestAnimationFrame(() => setTimeout(() => {
+          if (tabActual !== 'cronos') return;
+          cargarEstadoIA(false);
+          if (histCargadoSesN === -1 || (ultSesN >= 0 && histCargadoSesN !== ultSesN)) {
+            setTimeout(() => { if (tabActual === 'cronos') cargarHistorial(false); }, 140);
+          }
+        }, 160));
+      }
     }
 
     function toast(msg) {
@@ -393,7 +466,22 @@
       return d > 0 ? (d / 10).toFixed(1) + '°C' : '--';
     }
 
-    function pintar(d) {
+    let ultEstadoRaw = '';
+    function hidratarEstadoCache() {
+      try {
+        const raw = localStorage.getItem('zram_estado_cache');
+        if (raw) pintar(JSON.parse(raw), true);
+      } catch (_) {}
+    }
+
+    function pintar(d, desdeCache) {
+      if (!d || typeof d !== 'object') return;
+      const raw = JSON.stringify(d);
+      if (raw === ultEstadoRaw) return;
+      ultEstadoRaw = raw;
+      if (!desdeCache && d.ok) {
+        try { localStorage.setItem('zram_estado_cache', raw); } catch (_) {}
+      }
       const pill = document.getElementById('estadoPill');
       pill.textContent = d.estado || 'desconocido';
       pill.className = 'pill ' + (
@@ -604,6 +692,150 @@
     function toggleCpu() { enviar('cpu', cpuOn ? 'off' : 'on'); }
     function toggleGpu() { enviar('gpu', gpuOn ? 'off' : 'on'); }
 
+
+    function escHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function fmtNombreJuego(pkg) {
+      const p = String(pkg || '').trim();
+      if (!p) return '';
+      const partes = p.split('.').filter(x => x && !['com','org','net','io','gp','global','android','app','client','free','full'].includes(x.toLowerCase()));
+      const base = partes.length ? partes[partes.length - 1] : p;
+      return base.replace(/[_-]+/g, ' ').replace(/\b\w/g, m => m.toUpperCase());
+    }
+
+    function renderJuegosAutoSiAbierto() {
+      const det = document.getElementById('juegosDet');
+      const auBox = document.getElementById('juegosAutoBox');
+      if (!det || !det.open || !auBox || autoRenderizado) return;
+      autoRenderizado = true;
+      if (!ultJuegosAuto.length) {
+        auBox.innerHTML = '<div class="p-desc" style="margin:0">No se detectaron juegos vía Android GAME.</div>';
+      } else {
+        auBox.innerHTML = ultJuegosAuto.map(p => '<span class="j-tag">' + escHtml(p) + '</span>').join('');
+      }
+    }
+
+    function renderJuegos(d, desdeCache) {
+      if (!d || typeof d !== 'object') return;
+      const raw = JSON.stringify(d);
+      if (raw === ultJuegosRaw) return;
+      ultJuegosRaw = raw;
+      if (!desdeCache) {
+        try { localStorage.setItem('zram_juegos_cache', raw); } catch (_) {}
+      }
+      const extra = Array.isArray(d.extra) ? d.extra : [];
+      const auto = Array.isArray(d.auto) ? d.auto : [];
+      const tot = Number(d.total) || (new Set([...auto, ...extra])).size;
+      const pill = document.getElementById('juegosCntPill');
+      if (pill) pill.textContent = tot + ' juegos';
+      const sum = document.getElementById('juegosAutoSum');
+      if (sum) sum.textContent = 'Ver juegos detectados automáticamente (' + auto.length + ')';
+
+      const exBox = document.getElementById('juegosExtraBox');
+      if (exBox) {
+        if (extra.length === 0) {
+          exBox.innerHTML = '<div class="p-desc" style="margin:0;opacity:.7">Sin paquetes manuales aún.</div>';
+        } else {
+          exBox.innerHTML = extra.map(p =>
+            '<span class="j-chip"><span>' + escHtml(p) + '</span>'
+            + '<button title="Quitar" onclick="quitarJuego(\'' + escHtml(p) + '\')">×</button></span>'
+          ).join('');
+        }
+      }
+
+      ultJuegosAuto = auto;
+      autoRenderizado = false;
+      const det = document.getElementById('juegosDet');
+      if (det && det.open) {
+        renderJuegosAutoSiAbierto();
+      } else {
+        const auBox = document.getElementById('juegosAutoBox');
+        if (auBox && auBox.childNodes.length) auBox.textContent = '';
+      }
+    }
+
+    function hidratarJuegosCache() {
+      try {
+        const cached = localStorage.getItem('zram_juegos_cache');
+        if (cached) renderJuegos(JSON.parse(cached), true);
+      } catch (_) {}
+    }
+
+    async function cargarJuegos(mostrarToast) {
+      if (cargandoJuegos) return;
+      cargandoJuegos = true;
+      try {
+        const out = await ksuExec('sh ' + JUEGOS_BIN + ' listar');
+        const idx = out.indexOf('{');
+        const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!json.ok) throw new Error(json.error || 'Error leyendo juegos');
+        juegosCargados = true;
+        renderJuegos(json, false);
+        if (mostrarToast) toast('Lista de juegos actualizada');
+      } catch (e) {
+        if (mostrarToast) toast(e.message || 'Sin acceso a lista de juegos');
+      } finally {
+        cargandoJuegos = false;
+      }
+    }
+
+    async function refrescarJuegos() {
+      return ejecutarEnCola(async () => {
+        try {
+          toast('Reescaneando juegos...');
+          const out = await ksuExec('sh ' + JUEGOS_BIN + ' refrescar');
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'Error reescaneando');
+          juegosCargados = true;
+          renderJuegos(json);
+          toast('Detectados ' + (json.total || 0) + ' juegos');
+        } catch (e) {
+          toast(e.message || 'No se pudo reescanear');
+        }
+      }, false, true);
+    }
+
+    async function agregarJuego() {
+      const inp = document.getElementById('inpJuegoPkg');
+      const pkg = (inp ? inp.value : '').trim();
+      if (!/^[a-zA-Z0-9._-]+$/.test(pkg) || !pkg.includes('.') || pkg.startsWith('.') || pkg.endsWith('.')) {
+        toast('Paquete inválido (usa formato com.ejemplo.app)');
+        return;
+      }
+      return ejecutarEnCola(async () => {
+        try {
+          const out = await ksuExec('sh ' + JUEGOS_BIN + ' agregar ' + pkg);
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'No se pudo agregar');
+          if (inp) inp.value = '';
+          renderJuegos(json);
+          toast('Agregado: ' + pkg);
+        } catch (e) {
+          toast(e.message || 'Error al agregar paquete');
+        }
+      }, false, true);
+    }
+
+    async function quitarJuego(pkg) {
+      if (!/^[a-zA-Z0-9._-]+$/.test(pkg)) return;
+      return ejecutarEnCola(async () => {
+        try {
+          const out = await ksuExec('sh ' + JUEGOS_BIN + ' quitar ' + pkg);
+          const idx = out.indexOf('{');
+          const json = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+          if (!json.ok) throw new Error(json.error || 'No se pudo quitar');
+          renderJuegos(json);
+          toast('Quitado: ' + pkg);
+        } catch (e) {
+          toast(e.message || 'Error al quitar paquete');
+        }
+      }, false, true);
+    }
+
     function fmtDur(seg) {
       const s = Number(seg) || 0;
       if (s < 60) return s + ' s';
@@ -633,9 +865,13 @@
         const bat = s.pico_bat_d ? ((s.pico_bat_d / 10).toFixed(1) + '°C') : '--';
         const soc = s.pico_soc_d ? ((s.pico_soc_d / 10).toFixed(1) + '°C') : '--';
         const chg = '';
+        const pkgRaw = (s.juego_pkg || '').trim();
+        const pkgEsc = escHtml(pkgRaw);
+        const pkgHtml = pkgRaw ? ('<div class="ses-pkg">' + escHtml(fmtNombreJuego(pkgRaw)) + ' <span style="opacity:.6">(' + pkgEsc + ')</span></div>') : '';
         return '<div class="ses-item">'
           + '<div class="ses-top"><span>Partida #' + s.id + ' · ' + fmtDur(s.dur_s) + '</span>'
           + '<span class="pill ' + nCls + '">Nota ' + nota + '/100</span></div>'
+          + pkgHtml
           + '<div class="ses-sub">Pico Bat ' + bat + ' · SoC ' + soc + ' · GPU ' + (s.gpu_prom || 0) + '% · CPU ' + (s.cpu_prom || 0) + '%' + chg + '</div>'
           + '<div class="tbar">'
           + '<div class="tbar-n0" style="width:' + p0 + '%"></div>'
@@ -691,34 +927,132 @@
       return "'" + String(v).replace(/'/g, "'\\''") + "'";
     }
 
-    async function cargarEstadoIA() {
-      const chk0 = document.getElementById('iaAutoChk');
+    let cargandoIA = false;
+    let iaIntTimer = null;
+    let iaIntUltimoGuardado = null;
+    let iaIntSeq = 0;
+    let iaIntEditando = false;
+    let ultIACacheObj = null;
+
+    function aplicarEstadoIA(j, desdeCache) {
+      if (!j || typeof j !== 'object') return;
+      ultIACacheObj = Object.assign({}, ultIACacheObj || {}, j);
+      if (!desdeCache) {
+        try { localStorage.setItem('zram_ia_estado_cache', JSON.stringify(ultIACacheObj)); } catch (_) {}
+      }
+      const pill = document.getElementById('iaEstadoPill');
+      const diag = document.getElementById('iaDiagTxt');
+      const mod = document.getElementById('iaModeloInput');
+      const chk = document.getElementById('iaAutoChk');
+      if (mod && j.ia_modelo) mod.value = j.ia_modelo;
+      if (chk && typeof j.ia_auto !== 'undefined') {
+        chk.checked = !!j.ia_auto;
+        try { localStorage.setItem('zram_ia_auto', j.ia_auto ? '1' : '0'); } catch (_) {}
+      }
+      if (pill && typeof j.ia_key_ok !== 'undefined') {
+        pill.textContent = j.ia_key_ok ? 'LISTO' : 'OFFLINE';
+        pill.className = 'pill ' + (j.ia_key_ok ? 'ok' : '');
+      }
+      if (diag && (typeof j.ia_diag !== 'undefined' || typeof j.ia_key_ok !== 'undefined')) {
+        diag.textContent = j.ia_diag || (j.ia_key_ok ? 'API Key activa. Pulsa Optimizar con Gemini.' : 'Sin API Key: el módulo opera 100% offline.');
+      }
+      const rng = document.getElementById('iaIntRange');
+      const lbl = document.getElementById('iaIntLbl');
+      const iv = Number(j.ia_intervalo);
+      if (iv >= 1 && iv <= 180 && !iaIntEditando) {
+        if (rng) rng.value = iv;
+        if (lbl) lbl.textContent = 'Cada ' + iv + ' min';
+      }
+      const memLbl = document.getElementById('iaMemLbl');
+      if (memLbl && (typeof j.ia_mem_n !== 'undefined' || typeof j.ia_hoy !== 'undefined')) {
+        const mn = Number(ultIACacheObj.ia_mem_n) || 0;
+        const mm = Number(ultIACacheObj.ia_mem_max) || 12;
+        const hoy = Number(ultIACacheObj.ia_hoy) || 0;
+        const mxd = Number(ultIACacheObj.ia_max_dia) || 32;
+        memLbl.textContent = 'Memoria IA: ' + mn + '/' + mm + ' · Hoy: ' + hoy + '/' + mxd;
+      }
+    }
+
+    function hidratarIACache() {
       try {
-        const cached = localStorage.getItem('zram_ia_auto');
-        if (chk0 && cached !== null) chk0.checked = (cached === '1');
+        const raw = localStorage.getItem('zram_ia_estado_cache');
+        if (raw) {
+          aplicarEstadoIA(JSON.parse(raw), true);
+          return;
+        }
+        const autoC = localStorage.getItem('zram_ia_auto');
+        const chk0 = document.getElementById('iaAutoChk');
+        if (chk0 && autoC !== null) chk0.checked = (autoC === '1');
       } catch (_) {}
+    }
+
+    async function cargarEstadoIA(forzar) {
+      if (cargandoIA && !forzar) return;
+      cargandoIA = true;
       try {
         const out = await ksuExec('sh ' + IA_BIN + ' --estado');
         const idx = out.indexOf('{');
         if (idx < 0) return;
         const j = JSON.parse(out.slice(idx));
-        const pill = document.getElementById('iaEstadoPill');
-        const diag = document.getElementById('iaDiagTxt');
-        const mod = document.getElementById('iaModeloInput');
-        const chk = document.getElementById('iaAutoChk');
-        if (mod && j.ia_modelo) mod.value = j.ia_modelo;
-        if (chk && typeof j.ia_auto !== 'undefined') {
-          chk.checked = !!j.ia_auto;
-          try { localStorage.setItem('zram_ia_auto', j.ia_auto ? '1' : '0'); } catch (_) {}
+        if (!iaIntEditando && Number(j.ia_intervalo) >= 1) {
+          iaIntUltimoGuardado = Number(j.ia_intervalo);
         }
-        if (pill) {
-          pill.textContent = j.ia_key_ok ? 'LISTO' : 'OFFLINE';
-          pill.className = 'pill ' + (j.ia_key_ok ? 'ok' : '');
-        }
-        if (diag) {
-          diag.textContent = j.ia_diag || (j.ia_key_ok ? 'API Key activa. Pulsa Optimizar con Gemini.' : 'Sin API Key: el módulo opera 100% offline.');
-        }
-      } catch (_) {}
+        aplicarEstadoIA(j, false);
+      } catch (_) {
+      } finally {
+        cargandoIA = false;
+      }
+    }
+
+    function previewIntervaloIA(val) {
+      const m = Math.max(1, Math.min(180, parseInt(val, 10) || 45));
+      iaIntEditando = true;
+      const lbl = document.getElementById('iaIntLbl');
+      if (lbl) lbl.textContent = 'Cada ' + m + ' min';
+      clearTimeout(iaIntTimer);
+      iaIntTimer = setTimeout(() => guardarIntervaloIA(m), 350);
+    }
+
+    async function guardarIntervaloIA(val) {
+      clearTimeout(iaIntTimer);
+      iaIntTimer = null;
+      const m = Math.max(1, Math.min(180, parseInt(val, 10) || 45));
+      const lbl = document.getElementById('iaIntLbl');
+      if (lbl) lbl.textContent = 'Cada ' + m + ' min';
+      if (m === iaIntUltimoGuardado) {
+        iaIntEditando = false;
+        return;
+      }
+      const seq = ++iaIntSeq;
+      iaIntEditando = true;
+      try {
+        const out = await ksuExec('sh ' + IA_BIN + ' --intervalo ' + m);
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error guardando frecuencia');
+        if (seq !== iaIntSeq) return;
+        const guardado = Number(j.ia_intervalo) || m;
+        iaIntUltimoGuardado = guardado;
+        iaIntEditando = false;
+        aplicarEstadoIA({ ia_intervalo: guardado, ia_max_dia: j.ia_max_dia }, false);
+        toast('Frecuencia Auto: cada ' + guardado + ' min');
+      } catch (e) {
+        if (seq === iaIntSeq) iaIntEditando = false;
+        toast(e.message || 'No se pudo guardar frecuencia');
+      }
+    }
+
+    async function limpiarMemoriaIA() {
+      try {
+        const out = await ksuExec('sh ' + IA_BIN + ' --limpiar-memoria');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error limpiando memoria');
+        aplicarEstadoIA({ ia_mem_n: 0, ia_mem_max: j.ia_mem_max || 12 }, false);
+        toast('Memoria IA reiniciada (0/' + (j.ia_mem_max || 12) + ')');
+      } catch (e) {
+        toast(e.message || 'No se pudo limpiar memoria');
+      }
     }
 
     async function guardarClaveIA() {
@@ -828,6 +1162,10 @@
       }, false, true);
     }
 
+    hidratarEstadoCache();
+    hidratarJuegosCache();
+    hidratarIACache();
+    setTimeout(() => { cargarEstadoIA(false); }, 420);
   </script>
 </body>
 </html>

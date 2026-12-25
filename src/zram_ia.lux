@@ -140,9 +140,18 @@ si longitud(api_key) == 0 {
         hist_txt = "Partida #" + a_texto(ult_id) + " (" + a_texto(ult_dur) + "s): bat=" + ubat_txt + ", SoC=" + usoc_txt + ", N1=" + a_texto(pct_n1) + "%, N2=" + a_texto(pct_n2) + "%, nota=" + a_texto(ult_nota) + "/100"
     }
 
+    sea mem_txt = "sin historial previo"
+    intentar {
+        sea m_ctx = recortar(leer_archivo(DIR + "/ia_mem_ctx.txt"))
+        si longitud(m_ctx) > 0 {
+            mem_txt = m_ctx
+        }
+    } capturar e_mem {
+    }
+
     sea url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent"
 
-    sea prompt = "Motor de ajuste real de kernel Android ZRAM Lux. ESTADO EN VIVO AHORA: modo=" + live_modo + ", RAM=" + a_texto(ram_mb) + "MiB, bat=" + lbat_txt + ", SoC=" + lsoc_txt + ", CPU=" + a_texto(live_cpu) + "%, ZRAM=" + a_texto(live_mem) + "/" + a_texto(live_lim) + "MiB, huge=" + a_texto(live_huge) + ", PSI=" + live_psi + ", bg_diario=" + a_texto(cur_bg) + "%, VM=" + a_texto(cur_sw) + "/" + a_texto(cur_vf) + ", zram_idx=" + a_texto(cur_zidx) + ". HISTORIAL JUEGOS: " + hist_txt + ". Perfil juegos actual: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%. Reglas reales: 1) En modo diario enfocate en eficiencia real: con RAM>=10240MiB y PSI baja, bajar vm_swap a 60..75 y bg_diario a 30..40% reduce calor/drenaje sin lag; usa compactar=1 solo si huge>=15000 o ZRAM>=50%; si RAM>=10240 no uses zram_idx 2. 2) Escala termica Android: bat<38C fria, 38..41.5C normal, >=42.2C caliente; SoC<78C normal en juego, >=86C caliente. 3) Solo cambia parametros de juegos si la ultima partida tuvo calor (nota<70 o N2>=5%) o si estuvo muy fresca (nota>=85 y N1==0% y N2==0%). Si un parametro ya esta bien, dejalo igual. Responde SOLO JSON plano: razon (es, <=68 chars, motivo concreto sin inventar alertas), bg_diario(20..50), vm_swap(40..130), vm_vfs(40..100), compactar(0 o 1), uclamp_min(20..35), prev_bat_d(380..405), techo_rep(75..90), zram_idx(0..2)."
+    sea prompt = "Motor de ajuste real de kernel Android ZRAM Lux. ESTADO EN VIVO AHORA: modo=" + live_modo + ", RAM=" + a_texto(ram_mb) + "MiB, bat=" + lbat_txt + ", SoC=" + lsoc_txt + ", CPU=" + a_texto(live_cpu) + "%, ZRAM=" + a_texto(live_mem) + "/" + a_texto(live_lim) + "MiB, huge=" + a_texto(live_huge) + ", PSI=" + live_psi + ", bg_diario=" + a_texto(cur_bg) + "%, VM=" + a_texto(cur_sw) + "/" + a_texto(cur_vf) + ", zram_idx=" + a_texto(cur_zidx) + ". HISTORIAL JUEGOS: " + hist_txt + ". Perfil juegos actual: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%. MEMORIA ULTIMAS ACCIONES (max 12, tenla en cuenta para recordar lo que ajustaste y evitar oscilar): " + mem_txt + ". Reglas reales: 1) En modo reposo (pantalla apagada) prioriza minimo drenaje (bg_diario 25..35%, compactar=1 solo si huge>=20000 o ZRAM>=60%, no toques perfil juegos). En modo diario enfocate en eficiencia real: con RAM>=10240MiB y PSI baja, bajar vm_swap a 60..75 y bg_diario a 30..40% reduce calor/drenaje sin lag; usa compactar=1 solo si huge>=15000 o ZRAM>=50%; si RAM>=10240 no uses zram_idx 2. 2) Escala termica Android: bat<38C fria, 38..41.5C normal, >=42.2C caliente; SoC<78C normal en juego, >=86C caliente. 3) Solo cambia parametros de juegos si la ultima partida tuvo calor (nota<70 o N2>=5%) o si estuvo muy fresca (nota>=85 y N1==0% y N2==0%). Si un parametro ya esta bien, dejalo igual. Responde SOLO JSON plano: razon (es, <=68 chars, motivo concreto sin inventar alertas), bg_diario(20..50), vm_swap(40..130), vm_vfs(40..100), compactar(0 o 1), uclamp_min(20..35), prev_bat_d(380..405), techo_rep(75..90), zram_idx(0..2)."
 
     sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":200,\"responseMimeType\":\"application/json\"}}"
 
