@@ -797,3 +797,17 @@ iniciar_vigilante_juegos() {
 }
 
 iniciar_vigilante_juegos
+
+iniciar_vigilante_reposo() {
+  local wp="$MOD/reposo_watcher.pid"
+  if [ -f "$wp" ]; then
+    local oldp
+    read -r oldp < "$wp"
+    [ -n "$oldp" ] && kill "$oldp" 2>/dev/null
+  fi
+  [ -f "$MOD/bin/zram-reposo" ] || return 0
+  sh "$MOD/bin/zram-reposo" vigilar </dev/null >/dev/null 2>&1 &
+  echo "$!" > "$wp"
+}
+
+iniciar_vigilante_reposo

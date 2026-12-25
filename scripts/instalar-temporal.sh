@@ -52,6 +52,11 @@ detener_servicio() {
     [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
     rm -f "$DEST/ia_watcher.pid"
   fi
+  if [ -f "$DEST/reposo_watcher.pid" ]; then
+    RW_PID=$(cat "$DEST/reposo_watcher.pid" 2>/dev/null)
+    [ -n "$RW_PID" ] && kill "$RW_PID" 2>/dev/null
+    rm -f "$DEST/reposo_watcher.pid"
+  fi
   if [ -f "$DEST/juegos_watcher.pid" ]; then
     JW_PID=$(cat "$DEST/juegos_watcher.pid" 2>/dev/null)
     if [ -n "$JW_PID" ]; then
@@ -153,7 +158,7 @@ printf '%s\n' "$SOC_ACTIVO" > "$DEST/cpu_on.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$DEST/gpu_on.txt"
 printf 'auto\n' > "$DEST/soc_perfil.txt"
 
-chmod 0755 "$DEST/bin/lux" "$DEST/bin/zram-ctl" "$DEST/bin/zram-juegos" "$DEST/service.sh" "$DEST/uninstall.sh"
+chmod 0755 "$DEST/bin/lux" "$DEST/bin/zram-ctl" "$DEST/bin/zram-juegos" "$DEST/bin/zram-reposo" "$DEST/service.sh" "$DEST/uninstall.sh"
 chmod 0755 "$DEST/bin/"* 2>/dev/null || true
 
 echo "[3/4] Creando atajos en $TMP_BASE..."
@@ -183,6 +188,11 @@ if [ -f "$DEST/ia_watcher.pid" ]; then
   IA_PID=$(cat "$DEST/ia_watcher.pid" 2>/dev/null)
   [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
   rm -f "$DEST/ia_watcher.pid"
+fi
+if [ -f "$DEST/reposo_watcher.pid" ]; then
+  RW_PID=$(cat "$DEST/reposo_watcher.pid" 2>/dev/null)
+  [ -n "$RW_PID" ] && kill "$RW_PID" 2>/dev/null
+  rm -f "$DEST/reposo_watcher.pid"
 fi
 if [ -f "$DEST/juegos_watcher.pid" ]; then
   JW_PID=$(cat "$DEST/juegos_watcher.pid" 2>/dev/null)

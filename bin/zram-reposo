@@ -1,0 +1,374 @@
+#!/system/bin/sh
+# Limpieza de apps de usuario en reposo (pantalla apagada) para ZRAM Lux
+# Opera solo sobre apps de usuario (-3) activas en RAM, respetando base minima (teclado + launcher) y lista de ignoradas.
+
+MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+CFG_F="$MOD/reposo_cfg.txt"
+IGN_F="$MOD/reposo_ignorar.txt"
+APPS_F="$MOD/reposo_apps_usuario.txt"
+APPS_JSON_F="$MOD/reposo_apps.json"
+BASE_F="$MOD/reposo_base.txt"
+ULT_F="$MOD/reposo_ultimo.txt"
+JSON_F="$MOD/reposo_estado.json"
+
+ACTIVO=0
+MODO="suave"
+ESPERA_MIN=3
+RESPETAR_AUDIO=1
+
+validar_pkg() {
+  case "$1" in
+    ''|.*|*.) return 1 ;;
+    *..*) return 1 ;;
+    *[!a-zA-Z0-9._-]*) return 1 ;;
+    *.*)
+      [ "${#1}" -ge 3 ] && [ "${#1}" -le 128 ] && return 0
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+limpiar_json() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/["\\]//g; s/  */ /g'
+}
+
+formatear_lista_json() {
+  if command -v awk >/dev/null 2>&1; then
+    awk '
+      /^[a-zA-Z0-9._-]+$/ && /\./ && length($0) >= 3 && length($0) <= 128 && $0 !~ /^\.|\.$/ && $0 !~ /\.\./ {
+        if (n++) printf ","
+        printf "\"%s\"", $0
+      }
+    '
+  else
+    _f=1
+    while IFS= read -r _p; do
+      validar_pkg "$_p" || continue
+      [ "$_f" -eq 0 ] && printf ','
+      printf '"%s"' "$_p"
+      _f=0
+    done
+  fi
+}
+
+cargar_cfg() {
+  ACTIVO=0
+  MODO="suave"
+  ESPERA_MIN=3
+  RESPETAR_AUDIO=1
+  if [ -r "$CFG_F" ]; then
+    while IFS='=' read -r _k _v; do
+      case "$_k" in
+        activo) [ "$_v" = "1" ] && ACTIVO=1 || ACTIVO=0 ;;
+        modo) [ "$_v" = "estricto" ] && MODO="estricto" || MODO="suave" ;;
+        espera_min)
+          case "$_v" in
+            ''|*[!0-9]*) ;;
+            *)
+              [ "$_v" -gt 15 ] && _v=15
+              ESPERA_MIN="$_v"
+              ;;
+          esac
+          ;;
+        respetar_audio) [ "$_v" = "0" ] && RESPETAR_AUDIO=0 || RESPETAR_AUDIO=1 ;;
+      esac
+    done < "$CFG_F"
+  fi
+}
+
+guardar_cfg() {
+  printf 'activo=%s\nmodo=%s\nespera_min=%s\nrespetar_audio=%s\n' \
+    "$ACTIVO" "$MODO" "$ESPERA_MIN" "$RESPETAR_AUDIO" > "$CFG_F"
+  chmod 0644 "$CFG_F" 2>/dev/null || true
+}
+
+detectar_base() {
+  _tmp="$MOD/.reposo_base.tmp"
+  : > "$_tmp"
+  if command -v settings >/dev/null 2>&1; then
+    _ime=$(settings get secure default_input_method 2>/dev/null | tr -d '\r\n')
+    _ime="${_ime%%/*}"
+    validar_pkg "$_ime" && printf '%s\n' "$_ime" >> "$_tmp"
+  fi
+  if command -v cmd >/dev/null 2>&1; then
+    _home=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1 | tr -d '\r\n')
+    _home="${_home%%/*}"
+    validar_pkg "$_home" && printf '%s\n' "$_home" >> "$_tmp"
+  fi
+  sort -u "$_tmp" > "$BASE_F"
+  rm -f "$_tmp"
+}
+
+reconstruir_apps_json() {
+  _aj="$MOD/.reposo_apps.json.tmp"
+  {
+    printf '['
+    [ -s "$APPS_F" ] && formatear_lista_json < "$APPS_F"
+    printf ']'
+  } > "$_aj"
+  mv -f "$_aj" "$APPS_JSON_F"
+  chmod 0644 "$APPS_JSON_F" 2>/dev/null || true
+}
+
+escanear_apps_usuario() {
+  _tmp="$MOD/.reposo_apps.tmp"
+  : > "$_tmp"
+  if command -v pm >/dev/null 2>&1; then
+    pm list packages -3 2>/dev/null | sed 's/^package://; s/\r$//' | sort -u > "$_tmp"
+  fi
+  mv -f "$_tmp" "$APPS_F"
+  detectar_base
+  reconstruir_apps_json
+}
+
+audio_activo() {
+  for _st in /proc/asound/card*/pcm*p/sub*/status; do
+    [ -r "$_st" ] || continue
+    grep -q 'state: RUNNING' "$_st" 2>/dev/null && return 0
+  done
+  if command -v dumpsys >/dev/null 2>&1; then
+    dumpsys audio 2>/dev/null | grep -q 'isMusicActive=true' && return 0
+  fi
+  return 1
+}
+
+ruta_brillo() {
+  if [ -r "$MOD/soc_config.txt" ]; then
+    while IFS='=' read -r _k _v; do
+      case "$_k" in
+        brillo_ruta|ruta_brillo|backlight_ruta|brillo)
+          [ -r "$_v" ] && printf '%s' "$_v" && return 0
+          ;;
+      esac
+    done < "$MOD/soc_config.txt"
+  fi
+  for _cand in /sys/class/backlight/*/brightness /sys/class/leds/lcd-backlight/brightness; do
+    if [ -r "$_cand" ]; then
+      printf '%s' "$_cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+listar_vivas_usuario() {
+  [ -s "$APPS_F" ] || escanear_apps_usuario
+  [ -s "$BASE_F" ] || detectar_base
+
+  _excl="$MOD/.reposo_excl.tmp"
+  : > "$_excl"
+  [ -s "$BASE_F" ] && cat "$BASE_F" >> "$_excl"
+  if [ -s "$IGN_F" ]; then
+    tr -d '\r \t' < "$IGN_F" | sed 's/#.*//; /^$/d' >> "$_excl"
+  fi
+  sort -u "$_excl" -o "$_excl" 2>/dev/null || { sort -u "$_excl" > "${_excl}.s" && mv -f "${_excl}.s" "$_excl"; }
+
+  _run="$MOD/.reposo_run.tmp"
+  (ps -A -o ARGS 2>/dev/null || ps -A 2>/dev/null) | awk '{print $1}' | sed 's/:.*//; s/\r$//' | grep '\.' | sort -u > "$_run"
+
+  grep -Fx -f "$APPS_F" "$_run" 2>/dev/null | grep -Fvx -f "$_excl" 2>/dev/null || true
+  rm -f "$_excl" "$_run"
+}
+
+json_vigente() {
+  [ -s "$JSON_F" ] || return 1
+  [ -f "$CFG_F" ] && [ "$CFG_F" -nt "$JSON_F" ] && return 1
+  [ -f "$IGN_F" ] && [ "$IGN_F" -nt "$JSON_F" ] && return 1
+  [ -f "$APPS_F" ] && [ "$APPS_F" -nt "$JSON_F" ] && return 1
+  [ -f "$BASE_F" ] && [ "$BASE_F" -nt "$JSON_F" ] && return 1
+  [ -f "$ULT_F" ] && [ "$ULT_F" -nt "$JSON_F" ] && return 1
+  return 0
+}
+
+generar_json() {
+  cargar_cfg
+  [ -s "$APPS_F" ] || escanear_apps_usuario
+  [ -s "$BASE_F" ] || detectar_base
+  if [ ! -s "$APPS_JSON_F" ] || [ "$APPS_F" -nt "$APPS_JSON_F" ]; then
+    reconstruir_apps_json
+  fi
+
+  _ign_tmp="$MOD/.r_ign_clean.tmp"
+  : > "$_ign_tmp"
+  if [ -s "$IGN_F" ]; then
+    tr -d '\r \t' < "$IGN_F" | sed 's/#.*//; /^$/d' | sort -u > "$_ign_tmp"
+  fi
+
+  _u_ts=""
+  _u_cnt=0
+  _u_modo=""
+  _u_nota=""
+  if [ -r "$ULT_F" ]; then
+    IFS='|' read -r _u_ts _u_cnt _u_modo _u_nota < "$ULT_F"
+  fi
+  case "$_u_cnt" in ''|*[!0-9]*) _u_cnt=0 ;; esac
+
+  _n_apps=0
+  [ -s "$APPS_F" ] && _n_apps=$(wc -l < "$APPS_F" | tr -d ' ')
+
+  _jtmp="$MOD/.reposo_estado.json.tmp"
+  {
+    printf '{"ok":true,"activo":%s,"modo":"%s","espera_min":%s,"respetar_audio":%s,' \
+      "$ACTIVO" "$MODO" "$ESPERA_MIN" "$RESPETAR_AUDIO"
+    printf '"ult_ts":"%s","ult_cerradas":%s,"ult_modo":"%s","ult_nota":"%s","ignorar":[' \
+      "$(limpiar_json "$_u_ts")" "$_u_cnt" "$(limpiar_json "$_u_modo")" "$(limpiar_json "$_u_nota")"
+    [ -s "$_ign_tmp" ] && formatear_lista_json < "$_ign_tmp"
+    printf '],"base":['
+    [ -s "$BASE_F" ] && formatear_lista_json < "$BASE_F"
+    printf '],"apps":'
+    if [ -s "$APPS_JSON_F" ]; then
+      cat "$APPS_JSON_F"
+    else
+      printf '[]'
+    fi
+    printf ',"n_apps":%s}\n' "${_n_apps:-0}"
+  } > "$_jtmp"
+
+  rm -f "$_ign_tmp"
+  mv -f "$_jtmp" "$JSON_F"
+  chmod 0644 "$JSON_F" 2>/dev/null || true
+}
+
+cargar_cfg
+
+case "${1:-estado}" in
+  estado|listar)
+    json_vigente || generar_json
+    cat "$JSON_F"
+    ;;
+  refrescar)
+    escanear_apps_usuario
+    generar_json
+    cat "$JSON_F"
+    ;;
+  config)
+    shift
+    [ "${1:-0}" = "1" ] && ACTIVO=1 || ACTIVO=0
+    [ "${2:-suave}" = "estricto" ] && MODO="estricto" || MODO="suave"
+    _e=$(printf '%s' "${3:-3}" | tr -cd '0-9')
+    [ -z "$_e" ] && _e=3
+    [ "$_e" -gt 15 ] && _e=15
+    ESPERA_MIN="$_e"
+    [ "${4:-1}" = "0" ] && RESPETAR_AUDIO=0 || RESPETAR_AUDIO=1
+    guardar_cfg
+    rm -f "$JSON_F"
+    printf '{"ok":true,"activo":%s,"modo":"%s","espera_min":%s,"respetar_audio":%s}\n' \
+      "$ACTIVO" "$MODO" "$ESPERA_MIN" "$RESPETAR_AUDIO"
+    ;;
+  agregar)
+    PKG=$(printf '%s' "${2:-}" | tr -d '\r\n\t ')
+    if ! validar_pkg "$PKG"; then
+      printf '{"ok":false,"error":"paquete_invalido"}\n'
+      exit 1
+    fi
+    _tmp="$MOD/.reposo_ign.tmp"
+    : > "$_tmp"
+    [ -s "$IGN_F" ] && tr -d '\r \t' < "$IGN_F" | sed 's/#.*//; /^$/d' >> "$_tmp"
+    printf '%s\n' "$PKG" >> "$_tmp"
+    sort -u "$_tmp" > "$IGN_F"
+    rm -f "$_tmp" "$JSON_F"
+    chmod 0644 "$IGN_F" 2>/dev/null || true
+    printf '{"ok":true,"ignorar":['
+    formatear_lista_json < "$IGN_F"
+    printf ']}\n'
+    ;;
+  quitar)
+    PKG=$(printf '%s' "${2:-}" | tr -d '\r\n\t ')
+    if ! validar_pkg "$PKG"; then
+      printf '{"ok":false,"error":"paquete_invalido"}\n'
+      exit 1
+    fi
+    if [ -s "$IGN_F" ]; then
+      _tmp="$MOD/.reposo_ign.tmp"
+      tr -d '\r \t' < "$IGN_F" | sed 's/#.*//; /^$/d' | grep -vxF "$PKG" > "$_tmp" || true
+      mv -f "$_tmp" "$IGN_F"
+      chmod 0644 "$IGN_F" 2>/dev/null || true
+    fi
+    rm -f "$JSON_F"
+    printf '{"ok":true,"ignorar":['
+    [ -s "$IGN_F" ] && formatear_lista_json < "$IGN_F"
+    printf ']}\n'
+    ;;
+  simular)
+    _cand=$(listar_vivas_usuario)
+    _cnt=0
+    printf '{"ok":true,"modo":"%s","audio_activo":%s,"candidatas":[' "$MODO" "$(audio_activo && echo 1 || echo 0)"
+    _f=1
+    for _p in $_cand; do
+      validar_pkg "$_p" || continue
+      [ "$_f" -eq 0 ] && printf ','
+      printf '"%s"' "$_p"
+      _f=0
+      _cnt=$((_cnt + 1))
+    done
+    printf '],"total":%s}\n' "$_cnt"
+    ;;
+  ejecutar)
+    _ts=$(date '+%H:%M' 2>/dev/null || echo '--:--')
+    if [ "$ACTIVO" -ne 1 ] && [ "${2:-}" != "--forzar" ]; then
+      printf '{"ok":true,"omitido":"desactivado"}\n'
+      exit 0
+    fi
+    if [ "$RESPETAR_AUDIO" -eq 1 ] && [ "${2:-}" != "--forzar" ] && audio_activo; then
+      printf '%s|0|%s|omitido_audio_activo\n' "$_ts" "$MODO" > "$ULT_F"
+      rm -f "$JSON_F"
+      printf '{"ok":true,"omitido":"audio_activo","cerradas":0}\n'
+      exit 0
+    fi
+    _cand=$(listar_vivas_usuario)
+    _cnt=0
+    for _p in $_cand; do
+      validar_pkg "$_p" || continue
+      if [ "$MODO" = "estricto" ]; then
+        am force-stop "$_p" >/dev/null 2>&1 || true
+      else
+        am kill "$_p" >/dev/null 2>&1 || true
+      fi
+      _cnt=$((_cnt + 1))
+    done
+    printf '%s|%s|%s|ok\n' "$_ts" "$_cnt" "$MODO" > "$ULT_F"
+    chmod 0644 "$ULT_F" 2>/dev/null || true
+    rm -f "$JSON_F"
+    printf '{"ok":true,"modo":"%s","cerradas":%s}\n' "$MODO" "$_cnt"
+    ;;
+  vigilar)
+    _br=$(ruta_brillo 2>/dev/null || true)
+    _off_desde=0
+    _ejecutado=0
+    while [ -d "$MOD" ]; do
+      cargar_cfg
+      if [ "$ACTIVO" -ne 1 ]; then
+        _off_desde=0
+        _ejecutado=0
+        sleep 20
+        continue
+      fi
+      if [ -z "$_br" ] || [ ! -r "$_br" ]; then
+        _br=$(ruta_brillo 2>/dev/null || true)
+      fi
+      _bv="1"
+      [ -n "$_br" ] && [ -r "$_br" ] && IFS= read -r _bv < "$_br" 2>/dev/null || _bv="1"
+      if [ "$_bv" = "0" ]; then
+        _now=$(date +%s 2>/dev/null || echo 0)
+        [ "$_off_desde" -eq 0 ] && _off_desde="$_now"
+        if [ "$_ejecutado" -eq 0 ]; then
+          _meta=$((ESPERA_MIN * 60))
+          if [ "$ESPERA_MIN" -eq 0 ] || [ $((_now - _off_desde)) -ge "$_meta" ]; then
+            sh "$MOD/bin/zram-reposo" ejecutar >/dev/null 2>&1 || true
+            _ejecutado=1
+          fi
+        fi
+        if [ "$_ejecutado" -eq 1 ]; then sleep 15; else sleep 4; fi
+      else
+        _off_desde=0
+        _ejecutado=0
+        sleep 4
+      fi
+    done
+    ;;
+  *)
+    printf '{"ok":false,"error":"comando_desconocido"}\n'
+    exit 1
+    ;;
+esac

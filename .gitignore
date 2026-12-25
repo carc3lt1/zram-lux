@@ -38,3 +38,11 @@ ia_intervalo_min.txt
 ia_memoria.txt
 ia_mem_ctx.txt
 juegos_lista.json
+reposo_cfg.txt
+reposo_ignorar.txt
+reposo_apps_usuario.txt
+reposo_base.txt
+reposo_ultimo.txt
+reposo_estado.json
+reposo_watcher.pid
+reposo_apps.json

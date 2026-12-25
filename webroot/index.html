@@ -94,6 +94,9 @@
     .j-chip button{background:none;border:none;color:#ff9b9b;font-weight:700;cursor:pointer;padding:0 2px;font-size:13px;line-height:1}
     .j-det{margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
     .j-det summary{cursor:pointer;font-size:12px;opacity:.85;user-select:none}
+      .r-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:210px;overflow-y:auto}
+      .r-app{padding:4px 8px;border-radius:8px;font-size:11px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:var(--muted);cursor:pointer}
+      .r-app.ign{background:rgba(34,197,94,.14);border-color:#1f6b3e;color:#86efac}
     .j-auto-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;max-height:165px;overflow-y:auto}
     .j-tag{padding:3px 8px;border-radius:8px;font-size:11px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);opacity:.88;word-break:break-all}
     .ses-pkg{font-size:11px;opacity:.78;margin-top:2px;color:#9fd3ff;word-break:break-all}
@@ -168,6 +171,70 @@
         <div class="actions">
           <button class="primary" onclick="enviar('compactar','')">Compactar ahora</button>
           <button id="btnPausa" onclick="togglePausa()">Pausar</button>
+        </div>
+      </div>
+
+      <div class="card" id="cardReposo">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div class="card-t" style="margin:0">Limpieza en Reposo (Apps usuario)</div>
+          <div class="pill" id="repEstadoPill">APAGADO</div>
+        </div>
+        <div class="tog-row" style="margin-top:10px">
+          <div>
+            <div style="font-size:13px;font-weight:600">Limpiar al apagar pantalla</div>
+            <div class="p-desc" style="margin-top:2px">Solo apps de usuario activas en RAM. Base: teclado y launcher.</div>
+          </div>
+          <button id="btnRepActivo" onclick="toggleReposoActivo()">Apagado</button>
+        </div>
+
+        <div class="actions" style="margin-top:10px">
+          <button id="btnRepSuave" class="active" onclick="setReposoModo('suave')">Suave (am kill)</button>
+          <button id="btnRepEstricto" onclick="setReposoModo('estricto')">Estricto (force-stop)</button>
+        </div>
+        <div class="p-desc" id="repModoDesc">Suave: libera RAM en segundo plano conservando notificaciones push.</div>
+
+        <div style="margin-top:12px">
+          <div class="row-sm" style="margin-bottom:4px">
+            <span>Tiempo de gracia al bloquear</span>
+            <strong id="repEsperaLbl" style="color:var(--txt)">Tras 3 min</strong>
+          </div>
+          <input id="repEsperaRange" type="range" min="0" max="15" step="1" value="3" style="width:100%"
+            oninput="previewReposoEspera(this.value)" onchange="guardarReposoEspera(this.value)">
+          <div class="row-sm">
+            <span>0 min (Al instante)</span>
+            <span>Cancela si enciendes</span>
+            <span>15 min</span>
+          </div>
+        </div>
+
+        <label class="tog-row" style="margin-top:10px;font-size:12px;color:var(--muted);cursor:pointer">
+          <span>No cerrar si hay música o audio reproduciéndose</span>
+          <input type="checkbox" id="repAudioChk" checked onchange="toggleReposoAudio(this.checked)">
+        </label>
+
+        <div class="actions" style="margin-top:10px">
+          <button onclick="simularReposo()">Simular</button>
+          <button class="primary" onclick="ejecutarReposoAhora()">Limpiar ahora</button>
+        </div>
+        <div class="p-desc" id="repUltTxt">Sin limpiezas registradas aún.</div>
+
+        <div style="margin-top:12px;border-top:1px solid rgba(255,255,255,.08);padding-top:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div class="card-t" style="margin:0">Lista de denegación (Ignoradas)</div>
+            <button style="padding:5px 9px;font-size:11px" onclick="refrescarReposoApps()">Reescanear apps</button>
+          </div>
+          <div class="j-form">
+            <input id="repPkgInput" type="text" placeholder="com.whatsapp, com.spotify.music..." autocomplete="off" spellcheck="false">
+            <button class="on" onclick="agregarReposoPkg()">Ignorar</button>
+          </div>
+          <div class="j-chips" id="repIgnBox"></div>
+          <details class="j-det" id="repAppsDet" ontoggle="renderReposoAppsSiAbierto()">
+            <summary id="repAppsSum">Elegir de apps de usuario instaladas (0)</summary>
+            <div class="j-form" style="margin-top:8px">
+              <input id="repFiltroInput" type="text" placeholder="Filtrar paquete..." oninput="renderReposoAppsLista()" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="r-list" id="repAppsBox"></div>
+          </details>
         </div>
       </div>
     </div>
@@ -1162,10 +1229,298 @@
       }, false, true);
     }
 
+    const REPOSO_BIN = '/data/adb/modules/zram_lux/bin/zram-reposo';
+    let cargandoReposo = false;
+    let repCfg = { activo: 0, modo: 'suave', espera_min: 3, respetar_audio: 1, ult_ts: '', ult_cerradas: 0, ult_modo: '', ult_nota: '', ignorar: [], apps: [], n_apps: 0 };
+    let repAppsRenderizado = false;
+    let repEsperaTimer = null;
+    let repEditando = false;
+    let repCfgSeq = 0;
+    let repEsperaGuardada = null;
+
+    function fmtEsperaRep(m) {
+      return m <= 0 ? 'Al instante (0 min)' : ('Tras ' + m + ' min');
+    }
+
+    function renderReposoAppsLista() {
+      const box = document.getElementById('repAppsBox');
+      if (!box) return;
+      const q = ((document.getElementById('repFiltroInput') || {}).value || '').trim().toLowerCase();
+      const ignSet = new Set(repCfg.ignorar || []);
+      const lista = (repCfg.apps || []).filter(p => !q || p.toLowerCase().includes(q));
+      if (!lista.length) {
+        box.innerHTML = '<div class="p-desc" style="margin:0">Sin coincidencias.</div>';
+        return;
+      }
+      box.innerHTML = lista.map(p => {
+        const esIgn = ignSet.has(p);
+        return '<button type="button" class="r-app' + (esIgn ? ' ign' : '') + '" onclick="toggleReposoIgnorar(\'' + escHtml(p) + '\')">'
+          + (esIgn ? '✓ ' : '+ ') + escHtml(p) + '</button>';
+      }).join('');
+    }
+
+    function renderReposoAppsSiAbierto() {
+      const det = document.getElementById('repAppsDet');
+      if (!det || !det.open || repAppsRenderizado) return;
+      repAppsRenderizado = true;
+      renderReposoAppsLista();
+    }
+
+    function renderReposo(d, desdeCache) {
+      if (!d || typeof d !== 'object') return;
+      const tieneIgn = Array.isArray(d.ignorar);
+      const tieneApps = Array.isArray(d.apps) || typeof d.n_apps !== 'undefined';
+      const tieneUlt = typeof d.ult_ts !== 'undefined' || typeof d.ult_nota !== 'undefined';
+
+      repCfg = Object.assign({}, repCfg, d);
+      if (!desdeCache) {
+        try { localStorage.setItem('zram_reposo_cache', JSON.stringify(repCfg)); } catch (_) {}
+      }
+
+      const act = Number(repCfg.activo) ? 1 : 0;
+      const modo = repCfg.modo === 'estricto' ? 'estricto' : 'suave';
+      const esp = Math.max(0, Math.min(15, Number(repCfg.espera_min) || 0));
+      const aud = Number(repCfg.respetar_audio) === 0 ? 0 : 1;
+
+      const pill = document.getElementById('repEstadoPill');
+      if (pill) {
+        pill.textContent = act ? (modo === 'estricto' ? 'ESTRICTO' : 'SUAVE') : 'APAGADO';
+        pill.className = 'pill ' + (act ? (modo === 'estricto' ? 'warn' : 'ok') : '');
+      }
+      const btnA = document.getElementById('btnRepActivo');
+      if (btnA) {
+        btnA.textContent = act ? 'Activo' : 'Apagado';
+        btnA.className = act ? 'on' : '';
+      }
+      const bS = document.getElementById('btnRepSuave');
+      const bE = document.getElementById('btnRepEstricto');
+      if (bS) bS.classList.toggle('active', modo === 'suave');
+      if (bE) bE.classList.toggle('active', modo === 'estricto');
+      const desc = document.getElementById('repModoDesc');
+      if (desc) {
+        desc.textContent = modo === 'estricto'
+          ? 'Estricto (force-stop): detención total al bloquear. Agrega tus apps de mensajería a la lista de ignoradas.'
+          : 'Suave (am kill): libera RAM en segundo plano conservando notificaciones push.';
+      }
+      if (!repEditando) {
+        const rng = document.getElementById('repEsperaRange');
+        const lbl = document.getElementById('repEsperaLbl');
+        if (rng && Number(rng.value) !== esp) rng.value = esp;
+        if (lbl) lbl.textContent = fmtEsperaRep(esp);
+      }
+      const chkA = document.getElementById('repAudioChk');
+      if (chkA) chkA.checked = !!aud;
+
+      if (tieneUlt) {
+        const ult = document.getElementById('repUltTxt');
+        if (ult) {
+          if (repCfg.ult_ts) {
+            ult.textContent = repCfg.ult_nota === 'omitido_audio_activo'
+              ? ('Última revisión (' + repCfg.ult_ts + '): omitida por audio activo.')
+              : ('Última limpieza (' + repCfg.ult_ts + '): ' + (repCfg.ult_cerradas || 0) + ' apps (' + (repCfg.ult_modo || modo) + ').');
+          } else {
+            ult.textContent = 'Sin limpiezas registradas aún.';
+          }
+        }
+      }
+
+      if (tieneIgn) {
+        const ign = repCfg.ignorar || [];
+        const ignBox = document.getElementById('repIgnBox');
+        if (ignBox) {
+          if (!ign.length) {
+            ignBox.innerHTML = '<div class="p-desc" style="margin:0;opacity:.7">Sin apps ignoradas aún. Toca abajo para elegir de tus apps.</div>';
+          } else {
+            ignBox.innerHTML = ign.map(p =>
+              '<span class="j-chip"><span>' + escHtml(p) + '</span>'
+              + '<button title="Quitar" onclick="quitarReposoPkg(\'' + escHtml(p) + '\')">×</button></span>'
+            ).join('');
+          }
+        }
+      }
+
+      if (tieneApps || tieneIgn) {
+        const sum = document.getElementById('repAppsSum');
+        const nApps = Number(repCfg.n_apps) || (Array.isArray(repCfg.apps) ? repCfg.apps.length : 0);
+        if (sum) sum.textContent = 'Elegir de apps de usuario instaladas (' + nApps + ')';
+        repAppsRenderizado = false;
+        const det = document.getElementById('repAppsDet');
+        if (det && det.open) renderReposoAppsSiAbierto();
+      }
+    }
+
+    function hidratarReposoCache() {
+      try {
+        const raw = localStorage.getItem('zram_reposo_cache');
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (typeof obj.espera_min !== 'undefined') repEsperaGuardada = Number(obj.espera_min);
+          renderReposo(obj, true);
+        }
+      } catch (_) {}
+    }
+
+    async function cargarReposo(mostrarToast) {
+      if (cargandoReposo) return;
+      cargandoReposo = true;
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' estado');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error leyendo reposo');
+        if (!repEditando && typeof j.espera_min !== 'undefined') {
+          repEsperaGuardada = Number(j.espera_min);
+        }
+        renderReposo(j, false);
+        if (mostrarToast) toast('Reposo actualizado');
+      } catch (e) {
+        if (mostrarToast) toast(e.message || 'Sin acceso a Reposo');
+      } finally {
+        cargandoReposo = false;
+      }
+    }
+
+    async function guardarReposoCfg(act, modo, esp, aud, msg) {
+      const seq = ++repCfgSeq;
+      try {
+        const cmd = 'sh ' + REPOSO_BIN + ' config ' + (act ? 1 : 0) + ' ' + modo + ' ' + esp + ' ' + (aud ? 1 : 0);
+        const out = await ksuExec(cmd);
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error guardando reposo');
+        if (seq !== repCfgSeq) return;
+        repEsperaGuardada = Number(j.espera_min);
+        repEditando = false;
+        renderReposo(j, false);
+        if (msg) toast(msg);
+      } catch (e) {
+        if (seq === repCfgSeq) repEditando = false;
+        toast(e.message || 'No se pudo guardar');
+      }
+    }
+
+    function toggleReposoActivo() {
+      const nuevo = Number(repCfg.activo) ? 0 : 1;
+      guardarReposoCfg(nuevo, repCfg.modo || 'suave', Number(repCfg.espera_min) || 0, Number(repCfg.respetar_audio) === 0 ? 0 : 1, nuevo ? 'Limpieza en reposo activada' : 'Limpieza en reposo desactivada');
+    }
+
+    function setReposoModo(m) {
+      guardarReposoCfg(Number(repCfg.activo) ? 1 : 0, m, Number(repCfg.espera_min) || 0, Number(repCfg.respetar_audio) === 0 ? 0 : 1, 'Modo reposo: ' + m);
+    }
+
+    function previewReposoEspera(v) {
+      const m = Math.max(0, Math.min(15, parseInt(v, 10) || 0));
+      repEditando = true;
+      const lbl = document.getElementById('repEsperaLbl');
+      if (lbl) lbl.textContent = fmtEsperaRep(m);
+      clearTimeout(repEsperaTimer);
+      repEsperaTimer = setTimeout(() => guardarReposoEspera(m), 420);
+    }
+
+    function guardarReposoEspera(v) {
+      clearTimeout(repEsperaTimer);
+      repEsperaTimer = null;
+      const m = Math.max(0, Math.min(15, parseInt(v, 10) || 0));
+      const lbl = document.getElementById('repEsperaLbl');
+      if (lbl) lbl.textContent = fmtEsperaRep(m);
+      if (m === repEsperaGuardada) {
+        repEditando = false;
+        return;
+      }
+      repEditando = true;
+      repEsperaGuardada = m;
+      guardarReposoCfg(Number(repCfg.activo) ? 1 : 0, repCfg.modo || 'suave', m, Number(repCfg.respetar_audio) === 0 ? 0 : 1, 'Espera en reposo: ' + fmtEsperaRep(m));
+    }
+
+    function toggleReposoAudio(checked) {
+      guardarReposoCfg(Number(repCfg.activo) ? 1 : 0, repCfg.modo || 'suave', Number(repCfg.espera_min) || 0, checked ? 1 : 0, checked ? 'Respeta audio activo' : 'Ignora audio activo');
+    }
+
+    async function agregarReposoPkg(pkgDirecto) {
+      const inp = document.getElementById('repPkgInput');
+      const pkg = (pkgDirecto || (inp ? inp.value : '')).trim();
+      if (!pkg) return;
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' agregar "' + pkg.replace(/[^a-zA-Z0-9._-]/g, '') + '"');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Paquete inválido');
+        if (!pkgDirecto && inp) inp.value = '';
+        renderReposo(j, false);
+        toast('Ignorada: ' + pkg);
+      } catch (e) {
+        toast(e.message || 'No se pudo agregar');
+      }
+    }
+
+    async function quitarReposoPkg(pkg) {
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' quitar "' + pkg.replace(/[^a-zA-Z0-9._-]/g, '') + '"');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error quitando paquete');
+        renderReposo(j, false);
+        toast('Quitada de ignoradas');
+      } catch (e) {
+        toast(e.message || 'No se pudo quitar');
+      }
+    }
+
+    function toggleReposoIgnorar(pkg) {
+      const ign = Array.isArray(repCfg.ignorar) ? repCfg.ignorar : [];
+      if (ign.includes(pkg)) quitarReposoPkg(pkg);
+      else agregarReposoPkg(pkg);
+    }
+
+    async function refrescarReposoApps() {
+      toast('Escaneando apps de usuario...');
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' refrescar');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error escaneando');
+        renderReposo(j, false);
+        toast('Apps de usuario actualizadas (' + (j.n_apps || 0) + ')');
+      } catch (e) {
+        toast(e.message || 'Error escaneando apps');
+      }
+    }
+
+    async function simularReposo() {
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' simular');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error simulando');
+        const txt = 'Simulación (' + j.modo + '): cerraría ' + j.total + ' apps activas'
+          + (j.audio_activo ? ' (audio activo detectado)' : '') + '.';
+        const ult = document.getElementById('repUltTxt');
+        if (ult) ult.textContent = txt;
+        toast(txt);
+      } catch (e) {
+        toast(e.message || 'Error al simular');
+      }
+    }
+
+    async function ejecutarReposoAhora() {
+      try {
+        const out = await ksuExec('sh ' + REPOSO_BIN + ' ejecutar --forzar');
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) throw new Error(j.error || 'Error ejecutando limpieza');
+        toast('Limpieza (' + j.modo + '): ' + (j.cerradas || 0) + ' apps cerradas');
+        cargarReposo(false);
+      } catch (e) {
+        toast(e.message || 'Error al limpiar');
+      }
+    }
+
     hidratarEstadoCache();
+    hidratarReposoCache();
     hidratarJuegosCache();
     hidratarIACache();
     setTimeout(() => { cargarEstadoIA(false); }, 420);
+    setTimeout(() => { cargarReposo(false); }, 650);
   </script>
 </body>
 </html>
