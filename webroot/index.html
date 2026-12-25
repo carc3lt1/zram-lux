@@ -1508,7 +1508,7 @@
         const idx = out.indexOf('{');
         const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
         if (!j.ok) throw new Error(j.error || 'Error ejecutando limpieza');
-        toast('Limpieza (' + j.modo + '): ' + (j.cerradas || 0) + ' apps cerradas');
+        toast('Limpieza (' + j.modo + '): ' + (j.cerradas || 0) + ' cerradas' + (j.siguen_vivas ? (' · ' + j.siguen_vivas + ' revivieron') : ''));
         cargarReposo(false);
       } catch (e) {
         toast(e.message || 'Error al limpiar');

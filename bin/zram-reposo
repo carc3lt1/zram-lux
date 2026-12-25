@@ -152,6 +152,20 @@ ruta_brillo() {
   return 1
 }
 
+pantalla_apagada() {
+  if [ -n "$1" ] && [ -r "$1" ]; then
+    IFS= read -r _bv < "$1" 2>/dev/null || _bv=""
+    case "$_bv" in
+      0) return 0 ;;
+      *[0-9]*) return 1 ;;
+    esac
+  fi
+  if command -v dumpsys >/dev/null 2>&1; then
+    dumpsys power 2>/dev/null | grep -qE 'mWakefulness=(Asleep|Dozing)|Display Power: state=(OFF|DOZE)' && return 0
+  fi
+  return 1
+}
+
 listar_vivas_usuario() {
   [ -s "$APPS_F" ] || escanear_apps_usuario
   [ -s "$BASE_F" ] || detectar_base
@@ -316,21 +330,41 @@ case "${1:-estado}" in
       printf '{"ok":true,"omitido":"audio_activo","cerradas":0}\n'
       exit 0
     fi
-    _cand=$(listar_vivas_usuario)
-    _cnt=0
-    for _p in $_cand; do
+    _antes_f="$MOD/.reposo_antes.tmp"
+    _desp_f="$MOD/.reposo_desp.tmp"
+    listar_vivas_usuario > "$_antes_f"
+    _intentos=0
+    while IFS= read -r _p; do
       validar_pkg "$_p" || continue
       if [ "$MODO" = "estricto" ]; then
-        am force-stop "$_p" >/dev/null 2>&1 || true
+        am set-inactive "$_p" true >/dev/null 2>&1 || true
+        am force-stop --user all "$_p" >/dev/null 2>&1 || am force-stop "$_p" >/dev/null 2>&1 || true
       else
-        am kill "$_p" >/dev/null 2>&1 || true
+        am make-uid-idle "$_p" >/dev/null 2>&1 || true
+        am kill --user all "$_p" >/dev/null 2>&1 || am kill "$_p" >/dev/null 2>&1 || true
       fi
-      _cnt=$((_cnt + 1))
-    done
+      _intentos=$((_intentos + 1))
+    done < "$_antes_f"
+
+    _cnt=0
+    _vivas=0
+    if [ "$_intentos" -gt 0 ]; then
+      sleep 1
+      listar_vivas_usuario > "$_desp_f"
+      if [ -s "$_desp_f" ]; then
+        _cnt=$(grep -Fvx -f "$_desp_f" "$_antes_f" 2>/dev/null | wc -l | tr -d ' ')
+      else
+        _cnt="$_intentos"
+      fi
+      _vivas=$((_intentos - _cnt))
+      [ "$_vivas" -lt 0 ] && _vivas=0
+    fi
+    rm -f "$_antes_f" "$_desp_f"
+
     printf '%s|%s|%s|ok\n' "$_ts" "$_cnt" "$MODO" > "$ULT_F"
     chmod 0644 "$ULT_F" 2>/dev/null || true
     rm -f "$JSON_F"
-    printf '{"ok":true,"modo":"%s","cerradas":%s}\n' "$MODO" "$_cnt"
+    printf '{"ok":true,"modo":"%s","intentadas":%s,"cerradas":%s,"siguen_vivas":%s}\n' "$MODO" "$_intentos" "$_cnt" "$_vivas"
     ;;
   vigilar)
     _br=$(ruta_brillo 2>/dev/null || true)
@@ -347,9 +381,7 @@ case "${1:-estado}" in
       if [ -z "$_br" ] || [ ! -r "$_br" ]; then
         _br=$(ruta_brillo 2>/dev/null || true)
       fi
-      _bv="1"
-      [ -n "$_br" ] && [ -r "$_br" ] && IFS= read -r _bv < "$_br" 2>/dev/null || _bv="1"
-      if [ "$_bv" = "0" ]; then
+      if pantalla_apagada "$_br"; then
         _now=$(date +%s 2>/dev/null || echo 0)
         [ "$_off_desde" -eq 0 ] && _off_desde="$_now"
         if [ "$_ejecutado" -eq 0 ]; then

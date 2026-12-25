@@ -1,5 +1,12 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.5.1
+- **ZRAM Lux Reposo más efectivo y ligero (`bin/zram-reposo`):**
+  - Compatibilidad con **Apps Duales / perfiles secundarios** (`am force-stop --user all` y `am kill --user all`).
+  - En modo **Estricto** aplica `am set-inactive` antes de `force-stop` para frenar reinicios inmediatos de servicios y trabajos pendientes; en modo **Suave** usa `am make-uid-idle` + `am kill`.
+  - **Conteo real verificado:** vuelve a comprobar procesos tras 1 segundo para reportar cierres efectivos y mostrar en el toast de la WebUI si alguna app revivió por enlace del sistema.
+  - **Detección de pantalla optimizada:** lee primero `brightness` en `sysfs` (0% CPU extra con pantalla encendida) y usa `dumpsys power` (`Asleep`/`Dozing`/`OFF`) solo como respaldo en dispositivos AOD/HyperOS sin `sysfs` legible.
+
 ## v2.5.0
 - **ZRAM Lux Reposo (`bin/zram-reposo`):** limpieza automática de apps de usuario (`pm list packages -3`) activas en RAM al apagar la pantalla, desactivada por defecto y sin ampliar el sandbox `pide` del gobernador.
 - **Dos modos y tiempo de gracia (`0–15 min`):** modo **Suave** (`am kill`, conserva notificaciones push) y **Estricto** (`am force-stop`), con cancelación inmediata si vuelves a encender la pantalla antes del tiempo de gracia y opción para respetar audio/música en reproducción.

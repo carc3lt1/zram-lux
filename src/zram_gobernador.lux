@@ -520,7 +520,7 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.5.0
+// Caja Negra SQLite + Calibracion Cronos v2.5.1
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
@@ -1328,7 +1328,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.5.0\""
+                    j = j + ",\"version\":\"v2.5.1\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
