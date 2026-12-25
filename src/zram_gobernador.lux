@@ -24,6 +24,7 @@ fijo RUTA_CFG = "/data/adb/modules/zram_lux/config.txt"
 fijo RUTA_SOC_CFG = "/data/adb/modules/zram_lux/soc_config.txt"
 fijo RUTA_PERFIL = "/data/adb/modules/zram_lux/perfil.txt"
 fijo RUTA_SOC_PERFIL = "/data/adb/modules/zram_lux/soc_perfil.txt"
+fijo RUTA_JUEGO_ACTIVO = "/data/adb/modules/zram_lux/juego_activo.txt"
 fijo RUTA_CPU_ON = "/data/adb/modules/zram_lux/cpu_on.txt"
 fijo RUTA_GPU_ON = "/data/adb/modules/zram_lux/gpu_on.txt"
 fijo RUTA_TOKEN = "/data/adb/modules/zram_lux/token"
@@ -519,7 +520,7 @@ sea sh3 = 0
 sea sh4 = 0
 sea reparto_modo = "mix"
 
-// Caja Negra SQLite + Calibracion Cronos v2.2.0
+// Caja Negra SQLite + Calibracion Cronos v2.3.0
 sea db_id = 0
 sea db_ok = 0
 sea ses_total_guardadas = 0
@@ -1322,7 +1323,7 @@ mientras 1 == 1 {
                     si pantalla_off == 1 { pant_on = 0 }
 
                     sea j = "{\"ok\":true"
-                    j = j + ",\"version\":\"v2.2.0\""
+                    j = j + ",\"version\":\"v2.3.0\""
                     j = j + ",\"estado\":\"" + estado_actual + "\""
                     j = j + ",\"modo\":\"" + modo_txt + "\""
                     j = j + ",\"perfil\":\"" + perfil + "\""
@@ -1354,6 +1355,25 @@ mientras 1 == 1 {
                     j = j + ",\"gpu_load\":" + a_texto(g_load)
                     j = j + ",\"soc_perfil\":\"" + soc_perfil + "\""
                     j = j + ",\"soc_efectivo\":\"" + soc_efectivo + "\""
+                    sea det_j = "gpu"
+                    sea j_pkg = ""
+                    si existe_archivo(RUTA_JUEGO_ACTIVO) {
+                        intentar {
+                            sea j_raw = recortar(leer_archivo(RUTA_JUEGO_ACTIVO))
+                            sea j_p = dividir(j_raw, "|")
+                            si longitud(j_p) >= 1 {
+                                si j_p[0] == "1" || j_p[0] == "0" {
+                                    det_j = "eventos"
+                                    si j_p[0] == "1" && longitud(j_p) >= 2 {
+                                        j_pkg = j_p[1]
+                                    }
+                                }
+                            }
+                        } capturar e_je {
+                        }
+                    }
+                    j = j + ",\"det_juegos\":\"" + det_j + "\""
+                    j = j + ",\"juego_pkg\":\"" + j_pkg + "\""
                     j = j + ",\"brillo_ok\":" + a_texto(brillo_ok)
                     j = j + ",\"pantalla_on\":" + a_texto(pant_on)
                     j = j + ",\"nivel_termico\":" + a_texto(nivel_termico)
@@ -1487,6 +1507,31 @@ mientras 1 == 1 {
             ticks_juego_off = 0
         } sino {
             si soc_perfil == "auto" {
+                sea ev_activo = 0
+                si existe_archivo(RUTA_JUEGO_ACTIVO) {
+                    intentar {
+                        sea ja_raw = recortar(leer_archivo(RUTA_JUEGO_ACTIVO))
+                        sea ja_p = dividir(ja_raw, "|")
+                        si longitud(ja_p) >= 1 {
+                            si ja_p[0] == "1" {
+                                auto_modo = "juegos"
+                                ticks_juego_on = 0
+                                ticks_juego_off = 0
+                                ticks_carga_sost = 0
+                                ev_activo = 1
+                            }
+                            si ja_p[0] == "0" {
+                                auto_modo = "diario"
+                                ticks_juego_on = 0
+                                ticks_juego_off = 0
+                                ticks_carga_sost = 0
+                                ev_activo = 1
+                            }
+                        }
+                    } capturar e_ja {
+                    }
+                }
+                si ev_activo == 0 {
                 sea carga_juego = 0
                 sea baja_carga = 0
                 sea gl_actual = 0
@@ -1514,16 +1559,19 @@ mientras 1 == 1 {
                     si g_khz >= 750000 {
                         si gl_actual >= 40 { carga_juego = 1 }
                     }
-                    si gl_actual >= 70 {
-                        si cpu_pico >= 1650 { carga_juego = 1 }
-                        si cpu_pico == 0 {
-                            si gl_actual >= 80 { carga_juego = 1 }
+                    si g_khz >= 450000 || g_khz == 0 {
+                        si gl_actual >= 70 {
+                            si cpu_pico >= 1650 { carga_juego = 1 }
+                            si cpu_pico == 0 {
+                                si gl_actual >= 80 { carga_juego = 1 }
+                            }
                         }
                     }
                     si carga_juego == 1 {
                         baja_carga = 2
                     } sino {
                         si gl_actual < 40 { baja_carga = 1 }
+                        si g_khz > 0 && g_khz < 450000 { baja_carga = 1 }
                     }
                 }
 
@@ -1542,16 +1590,19 @@ mientras 1 == 1 {
                             si gl_actual >= 40 { carga_juego = 1 }
                         }
                     }
-                    si gl_actual >= 70 {
-                        si cpu_pico >= 1650 { carga_juego = 1 }
-                        si cpu_pico == 0 {
-                            si gl_actual >= 80 { carga_juego = 1 }
+                    si gpu_f35 == 0 || gf >= gpu_f35 {
+                        si gl_actual >= 70 {
+                            si cpu_pico >= 1650 { carga_juego = 1 }
+                            si cpu_pico == 0 {
+                                si gl_actual >= 80 { carga_juego = 1 }
+                            }
                         }
                     }
                     si carga_juego == 1 {
                         baja_carga = 2
                     } sino {
                         si gl_actual < 40 { baja_carga = 1 }
+                        si gpu_f35 > 0 && gf > 0 && gf < gpu_f35 { baja_carga = 1 }
                     }
                 }
 
@@ -1597,6 +1648,7 @@ mientras 1 == 1 {
                         ticks_juego_on = 0
                         ticks_carga_sost = 0
                     }
+                }
                 }
                 soc_efectivo = auto_modo
             } sino {

@@ -27,3 +27,7 @@ ia_pendiente.flag
 .ia_*
 ia_watcher.pid
 ia_tuning.txt
+juego_activo.txt
+juegos_cache.txt
+juegos_watcher.pid
+juegos_extra.txt

@@ -548,3 +548,179 @@ iniciar_vigilante_ia() {
 }
 
 iniciar_vigilante_ia
+
+matar_arbol_pid() {
+  local root_pid="$1" p="" st=""
+  [ -n "$root_pid" ] || return 0
+  for p in /proc/[0-9]*; do
+    [ -r "$p/stat" ] || continue
+    IFS= read -r st < "$p/stat" 2>/dev/null || continue
+    st="${st##*) }"
+    set -- $st
+    if [ "$2" = "$root_pid" ]; then
+      kill "${p#/proc/}" 2>/dev/null || true
+    fi
+  done
+  kill "$root_pid" 2>/dev/null || true
+}
+
+construir_cache_juegos() {
+  local tmp="$MOD/.juegos_cache.tmp"
+  local cache="$MOD/juegos_cache.txt"
+  local line="" p="" pkg=""
+  : > "$tmp"
+
+  if command -v dumpsys >/dev/null 2>&1; then
+    dumpsys game 2>/dev/null | tr -d '\r' | while IFS= read -r line; do
+      p=""
+      case "$line" in
+        *"No intervention found for package "*)
+          p="${line#*No intervention found for package }"
+          p="${p%% *}"
+          ;;
+        *"[Name:"*)
+          p="${line#*\[Name:}"
+          p="${p%% *}"
+          p="${p%%]*}"
+          ;;
+      esac
+      case "$p" in
+        *.*) printf '%s\n' "$p" ;;
+      esac
+    done >> "$tmp"
+
+    if [ ! -s "$tmp" ]; then
+      dumpsys package packages 2>/dev/null | grep -E 'Package \[|(appC|c)ategory=0([^0-9]|$)|IS_GAME' | while IFS= read -r line; do
+        case "$line" in
+          *"Package ["*)
+            pkg="${line#*Package [}"
+            pkg="${pkg%%]*}"
+            ;;
+          *category=0*|*Category=0*|*IS_GAME*)
+            [ -n "$pkg" ] && printf '%s\n' "$pkg" && pkg=""
+            ;;
+        esac
+      done >> "$tmp"
+    fi
+  fi
+
+  if [ -s "$MOD/juegos_extra.txt" ]; then
+    tr -d '\r \t' < "$MOD/juegos_extra.txt" | sed 's/#.*//; /^$/d' >> "$tmp"
+  fi
+
+  sort -u "$tmp" > "$cache"
+  rm -f "$tmp"
+}
+
+iniciar_vigilante_juegos() {
+  local wp="$MOD/juegos_watcher.pid"
+  local out="$MOD/juego_activo.txt"
+  local cache="$MOD/juegos_cache.txt"
+  local extra="$MOD/juegos_extra.txt"
+
+  if [ -f "$wp" ]; then
+    local oldp=""
+    IFS= read -r oldp < "$wp"
+    matar_arbol_pid "$oldp"
+    rm -f "$wp"
+  fi
+  rm -f "$out" "${out}.tmp"
+
+  command -v logcat >/dev/null 2>&1 || return 0
+  construir_cache_juegos
+  [ -s "$cache" ] || return 0
+
+  (
+    escribir_estado_juego() {
+      printf '%s\n' "$1" > "${out}.tmp" && mv -f "${out}.tmp" "$out"
+    }
+
+    cargar_juegos_ram() {
+      JUEGOS="|"
+      local _jp=""
+      if [ -s "$cache" ]; then
+        while IFS= read -r _jp; do
+          [ -n "$_jp" ] && JUEGOS="${JUEGOS}${_jp}|"
+        done < "$cache"
+      fi
+    }
+
+    trap 'rm -f "$out" "${out}.tmp"; exit 0' TERM INT EXIT
+
+    fallos=0
+    while [ -d "$MOD" ]; do
+      t0=$(date +%s 2>/dev/null || echo 0)
+      construir_cache_juegos
+      cargar_juegos_ram
+      if [ "$JUEGOS" = "|" ]; then
+        rm -f "$out" "${out}.tmp"
+        sleep 120
+        continue
+      fi
+
+      escribir_estado_juego "0|"
+      logcat -b events -T 1 -s \
+        wm_set_resumed_activity:I \
+        wm_resumed_activity:I \
+        am_focused_activity:I \
+        am_resume_activity:I 2>/dev/null | (
+        prev_est="0"
+        prev_pkg=""
+        while IFS= read -r line; do
+          case "$line" in
+            */*) ;;
+            *) continue ;;
+          esac
+          left="${line%%/*}"
+          pkg="${left##*,}"
+          pkg="${pkg##*[}"
+          case "$pkg" in
+            *.*) ;;
+            *) continue ;;
+          esac
+          case "$pkg" in
+            *[!a-zA-Z0-9._-]*) continue ;;
+          esac
+
+          if [ /data/system/packages.xml -nt "$cache" ] 2>/dev/null || [ "$extra" -nt "$cache" ] 2>/dev/null; then
+            construir_cache_juegos
+            cargar_juegos_ram
+          fi
+
+          case "$JUEGOS" in
+            *"|$pkg|"*) est="1" ;;
+            *) est="0" ;;
+          esac
+
+          if [ "$est" = "1" ]; then
+            if [ "$prev_est" != "1" ] || [ "$prev_pkg" != "$pkg" ]; then
+              escribir_estado_juego "1|$pkg"
+              prev_est="1"
+              prev_pkg="$pkg"
+            fi
+          else
+            if [ "$prev_est" != "0" ]; then
+              escribir_estado_juego "0|"
+              prev_est="0"
+              prev_pkg=""
+            fi
+          fi
+        done
+      )
+
+      rm -f "$out" "${out}.tmp"
+      t1=$(date +%s 2>/dev/null || echo 0)
+      if [ $((t1 - t0)) -lt 3 ]; then
+        fallos=$((fallos + 1))
+        [ "$fallos" -ge 3 ] && exit 0
+        sleep 60
+      else
+        fallos=0
+        sleep 5
+      fi
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  echo "$!" > "$wp"
+}
+
+iniciar_vigilante_juegos

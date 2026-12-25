@@ -1,5 +1,13 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.3.0 (2026-12-25)
+
+### Detección universal de juegos en 3 capas (0% falsos positivos en PiP)
+- **Vigilante por eventos AOSP (`service.sh`):** escucha `logcat -b events` con filtro nativo (`wm_set_resumed_activity` / `am_focused_activity`), durmiendo en `read` con 0% de CPU y sin sondeo a `dumpsys`.
+- **Lista automática multi-Android:** detecta juegos instalados vía `dumpsys game` (Android 12+), respaldo `dumpsys package` (Android 8–11) y lista manual opcional `juegos_extra.txt` (conservada en OTA), refrescando solo al instalar apps nuevas.
+- **Candado físico de frecuencia GPU (`zram_gobernador.wasm`):** corrige los falsos positivos en video flotante (PiP) y UI a reloj mínimo tanto en MediaTek (`ged`) como en Qualcomm (`kgsl`), actuando como respaldo automático si `logd` no está disponible.
+- **WebUI y ciclo de vida limpio:** expone `det_juegos` (`eventos`/`gpu`) y `juego_pkg` en el estado de LuxNet y en la tarjeta Auto; `instalar-temporal.sh` cierra `juegos_watcher.pid` y sus procesos hijos al detener o desinstalar.
+
 ## v2.2.0 (2026-12-24)
 
 ### Control real del kernel por Copiloto Gemini (Diario y Juegos)

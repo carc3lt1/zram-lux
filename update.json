@@ -1,6 +1,6 @@
 {
-  "version": "v2.2.0",
-  "versionCode": 220,
-  "zipUrl": "https://github.com/carc3lt1/zram-lux/releases/download/v2.2.0/zram-lux-v2.2.0-arm64.zip",
+  "version": "v2.3.0",
+  "versionCode": 230,
+  "zipUrl": "https://github.com/carc3lt1/zram-lux/releases/download/v2.3.0/zram-lux-v2.3.0-arm64.zip",
   "changelog": "https://raw.githubusercontent.com/carc3lt1/zram-lux/main/changelog.md"
 }

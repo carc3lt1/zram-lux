@@ -91,7 +91,7 @@
   <div class="wrap">
     <div class="hdr">
       <div>
-        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.2.0</span></div>
+        <div class="title">ZRAM Lux <span style="font-size:13px;color:var(--muted);font-weight:500" id="ver">v2.3.0</span></div>
         <div class="sub">Gobernador WebAssembly · Protocolo LuxNet LXP</div>
       </div>
       <div class="pill" id="estadoPill">conectando</div>
@@ -347,7 +347,7 @@
       agresivo: 'Agresivo: threshold 512 B · enfriamiento 90 s · freno PSI 8.0 (máxima densidad)'
     };
     const SOC_DESCS = {
-      auto: 'Auto: cambia solo entre Diario y Juegos por carga GPU + Reposo global al apagar pantalla',
+      auto: 'Auto: cambia entre Diario y Juegos por Eventos AOSP (respaldo GPU) + Reposo global',
       ahorro: 'Ahorro: UCLAMP top-app máx 75% · GPU recortada 40% para menor calor y batería',
       diario: 'Diario: UCLAMP 10%/max · GPU libre con recorte térmico escalonado desde 75°C / 42°C bat.',
       juegos: 'Juegos: UCLAMP piso 30% + piso GPU moderado para FPS estables (se relaja si sube la temperatura)'
@@ -497,7 +497,17 @@
       const efPill = document.getElementById('socEfPill');
       efPill.textContent = d.soc_perfil === 'auto' ? ('auto → ' + ef) : ef;
       efPill.className = 'pill ' + (ef === 'juegos' ? 'warn' : (ef === 'reposo' || ef === 'ahorro' ? 'ok' : ''));
-      document.getElementById('socDesc').textContent = SOC_DESCS[d.soc_perfil] || '';
+      let socTxt = SOC_DESCS[d.soc_perfil] || '';
+      if (d.soc_perfil === 'auto') {
+        if (d.det_juegos === 'eventos') {
+          socTxt = d.juego_pkg
+            ? ('Auto (Eventos AOSP): en juego · ' + d.juego_pkg + ' · Reposo global al apagar pantalla')
+            : 'Auto (Eventos AOSP): 0% CPU en reposo · cambia entre Diario y Juegos al detectar app GAME';
+        } else {
+          socTxt = 'Auto (Respaldo GPU): cambia entre Diario y Juegos por frecuencia y carga GPU + Reposo global';
+        }
+      }
+      document.getElementById('socDesc').textContent = socTxt;
       const verEl = document.getElementById('ver');
       if (verEl && d.version) verEl.textContent = d.version;
 

@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Instalador standalone de ZRAM Lux para dispositivos con root temporal puro (sin KernelSU/APatch/Magisk)
 # Uso:
-#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.2.0-arm64.zip'
-#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.2.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh /sdcard/Download/zram-lux-v2.3.0-arm64.zip'
+#   su -c 'sh instalar-temporal.sh --solo-zram /sdcard/Download/zram-lux-v2.3.0-arm64.zip'
 #   su -c 'sh instalar-temporal.sh --detener'
 #   su -c 'sh instalar-temporal.sh --desinstalar'
 
@@ -14,7 +14,7 @@ ZIP_RUTA=""
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "[!] Este script requiere root."
-  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.2.0-arm64.zip'"
+  echo "    Ejecutalo con: su -c 'sh $0 /ruta/al/zram-lux-v2.3.0-arm64.zip'"
   exit 1
 fi
 
@@ -51,6 +51,20 @@ detener_servicio() {
     IA_PID=$(cat "$DEST/ia_watcher.pid" 2>/dev/null)
     [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
     rm -f "$DEST/ia_watcher.pid"
+  fi
+  if [ -f "$DEST/juegos_watcher.pid" ]; then
+    JW_PID=$(cat "$DEST/juegos_watcher.pid" 2>/dev/null)
+    if [ -n "$JW_PID" ]; then
+      for _p in /proc/[0-9]*; do
+        [ -r "$_p/stat" ] || continue
+        IFS= read -r _st < "$_p/stat" 2>/dev/null || continue
+        _st="${_st##*) }"
+        _st="${_st#* }"
+        [ "${_st%% *}" = "$JW_PID" ] && kill "${_p#/proc/}" 2>/dev/null || true
+      done
+      kill "$JW_PID" 2>/dev/null || true
+    fi
+    rm -f "$DEST/juegos_watcher.pid" "$DEST/juego_activo.txt" "$DEST/juego_activo.txt.tmp"
   fi
 }
 
@@ -96,7 +110,7 @@ fi
 
 if [ -z "$ZIP_RUTA" ] || [ ! -f "$ZIP_RUTA" ]; then
   echo "[!] No se encontro ningun archivo zram-lux-*.zip."
-  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.2.0-arm64.zip'"
+  echo "    Descarga la Release y ejecuta: su -c 'sh $0 /sdcard/Download/zram-lux-v2.3.0-arm64.zip'"
   exit 1
 fi
 
@@ -168,6 +182,20 @@ if [ -f "$DEST/ia_watcher.pid" ]; then
   IA_PID=$(cat "$DEST/ia_watcher.pid" 2>/dev/null)
   [ -n "$IA_PID" ] && kill "$IA_PID" 2>/dev/null || true
   rm -f "$DEST/ia_watcher.pid"
+fi
+if [ -f "$DEST/juegos_watcher.pid" ]; then
+  JW_PID=$(cat "$DEST/juegos_watcher.pid" 2>/dev/null)
+  if [ -n "$JW_PID" ]; then
+    for _p in /proc/[0-9]*; do
+      [ -r "$_p/stat" ] || continue
+      IFS= read -r _st < "$_p/stat" 2>/dev/null || continue
+      _st="${_st##*) }"
+      _st="${_st#* }"
+      [ "${_st%% *}" = "$JW_PID" ] && kill "${_p#/proc/}" 2>/dev/null || true
+    done
+    kill "$JW_PID" 2>/dev/null || true
+  fi
+  rm -f "$DEST/juegos_watcher.pid" "$DEST/juego_activo.txt" "$DEST/juego_activo.txt.tmp"
 fi
 if [ -r /dev/.zram_lux_mem_stock ]; then
   . /dev/.zram_lux_mem_stock
