@@ -381,6 +381,8 @@
           <div>
             <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;font-weight:700">Copiloto Gemini (Opcional)</div>
             <div id="iaDiagTxt" style="font-size:12px;color:#cbd5e1;margin-top:4px;line-height:1.4">Sin API Key: el módulo opera 100% offline.</div>
+            <div id="iaHwBox" style="display:none;font-size:11px;color:#94a3b8;margin-top:6px;padding:7px 9px;border-radius:8px;background:#0b1220;border:1px solid #1e293b;line-height:1.45"></div>
+            <div id="iaAnalisisBox" style="display:none;font-size:11.5px;color:#a7f3d0;margin-top:6px;padding:8px 10px;border-radius:8px;background:#071a14;border:1px solid #14532d;line-height:1.45"></div>
           </div>
           <span class="pill" id="iaEstadoPill">OFFLINE</span>
         </div>
@@ -416,6 +418,20 @@
         <div style="display:flex;gap:8px;margin-top:10px">
           <button type="button" id="btnIA" onclick="Promise.resolve(optimizarConIA()).finally(() => cargarEstadoIA())" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid #2563eb;background:#172554;color:#93c5fd;font-weight:600">Optimizar con Gemini</button>
         </div>
+          <div id="iaChatWrap" style="margin-top:10px;padding-top:10px;border-top:1px solid #1e293b">
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:6px;font-weight:600">Consultor forense en vivo (solo lectura · datos reales del equipo)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:7px">
+              <button type="button" onclick="usarChipIA('Que apps consumen mas RAM ahora y hay presion de memoria?')" style="font-size:11px;padding:4px 8px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#cbd5e1">RAM y apps</button>
+              <button type="button" onclick="usarChipIA('Como esta mi ZRAM ahora: ratio, ahorro real y conviene compactar o cambiar algoritmo?')" style="font-size:11px;padding:4px 8px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#cbd5e1">Salud ZRAM</button>
+              <button type="button" onclick="usarChipIA('Resume mis ultimas partidas guardadas en SQLite y si hubo calor o throttling')" style="font-size:11px;padding:4px 8px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#cbd5e1">Partidas SQLite</button>
+              <button type="button" onclick="usarChipIA('Revisa mi configuracion de Reposo y que capacidades reales soporta este equipo')" style="font-size:11px;padding:4px 8px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#cbd5e1">Hardware y Reposo</button>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input id="iaPregInput" type="text" placeholder="Pregunta sobre RAM, ZRAM, calor o procesos..." onkeydown="if(event.key==='Enter') preguntarIA()" style="flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid #2a3444;background:#0f141c;color:#e2e8f0;font-size:12px">
+              <button type="button" id="btnIaPreg" onclick="preguntarIA()" style="padding:8px 12px;border-radius:10px;border:1px solid #0ea5e9;background:#0c2d48;color:#7dd3fc;font-weight:600;font-size:12px">Consultar</button>
+            </div>
+            <div id="iaRespBox" style="display:none;font-size:12px;color:#e2e8f0;margin-top:7px;padding:9px 10px;border-radius:8px;background:#0f172a;border:1px solid #1e3a5f;line-height:1.48"></div>
+          </div>
       </div>
 
       <div class="card">
@@ -1020,8 +1036,29 @@
         pill.textContent = j.ia_key_ok ? 'LISTO' : 'OFFLINE';
         pill.className = 'pill ' + (j.ia_key_ok ? 'ok' : '');
       }
-      if (diag && (typeof j.ia_diag !== 'undefined' || typeof j.ia_key_ok !== 'undefined')) {
-        diag.textContent = j.ia_diag || (j.ia_key_ok ? 'API Key activa. Pulsa Optimizar con Gemini.' : 'Sin API Key: el módulo opera 100% offline.');
+      if (diag && (typeof j.ia_diag !== 'undefined' || typeof j.ia_key_ok !== 'undefined' || typeof j.ia_reintento_s !== 'undefined')) {
+        let baseDiag = j.ia_diag || (j.ia_key_ok ? 'API Key activa. Pulsa Optimizar con Gemini.' : 'Sin API Key: el módulo opera 100% offline.');
+        const retS = Number(j.ia_reintento_s) || 0;
+        if (retS > 0) baseDiag += ' · Reintento auto por demanda en ~' + Math.max(1, Math.ceil(retS / 60)) + ' min.';
+        diag.textContent = baseDiag;
+      }
+      const hwBox = document.getElementById('iaHwBox');
+      if (hwBox && (typeof j.ia_hw_resumen !== 'undefined' || typeof j.ia_hw_caps !== 'undefined')) {
+        const hr = j.ia_hw_resumen || '';
+        const hc = j.ia_hw_caps || '';
+        if (hr) {
+          hwBox.textContent = 'Hardware: ' + hr + (hc ? (' · Soporta: ' + hc) : '');
+          hwBox.style.display = 'block';
+        }
+      }
+      const anBox = document.getElementById('iaAnalisisBox');
+      if (anBox && typeof j.ia_analisis !== 'undefined') {
+        if (j.ia_analisis) {
+          anBox.textContent = 'Análisis forense: ' + j.ia_analisis;
+          anBox.style.display = 'block';
+        } else {
+          anBox.style.display = 'none';
+        }
       }
       const rng = document.getElementById('iaIntRange');
       const lbl = document.getElementById('iaIntLbl');
@@ -1192,7 +1229,66 @@
       }, false, true);
     }
 
-      document.addEventListener('visibilitychange', () => { if (!document.hidden && tabActual === 'cronos') cargarEstadoIA(); });
+          function usarChipIA(txt) {
+      const inp = document.getElementById('iaPregInput');
+      if (inp) inp.value = txt;
+      preguntarIA();
+    }
+
+    let iaPregRetryTimer = null;
+    async function preguntarIA(esReintento) {
+      if (iaPregRetryTimer) { clearTimeout(iaPregRetryTimer); iaPregRetryTimer = null; }
+      const inp = document.getElementById('iaPregInput');
+      const btn = document.getElementById('btnIaPreg');
+      const box = document.getElementById('iaRespBox');
+      const raw = (inp ? inp.value : '').trim();
+      if (!raw) { toast('Escribe una pregunta primero'); return; }
+      const qSafe = raw.replace(/["'\\`$;|&<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (!qSafe) { toast('Pregunta inválida'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = esReintento ? 'Reint...' : '...'; }
+      if (box) {
+        box.style.display = 'block';
+        box.textContent = esReintento ? 'Reintentando consulta con Gemini...' : 'Analizando telemetría real y SQLite...';
+      }
+      let programado = false;
+      try {
+        const out = await ksuExec("sh " + IA_BIN + " preguntar '" + qSafe + "'");
+        const idx = out.indexOf('{');
+        const j = JSON.parse(idx >= 0 ? out.slice(idx) : out);
+        if (!j.ok) {
+          if (j.reintentable && !esReintento) {
+            const esp = Math.max(5, Math.min(20, Number(j.reintento_en_s) || 10));
+            programado = true;
+            if (box) box.textContent = 'Alta demanda en Gemini (' + (j.error || '503') + '). Reintentando automáticamente en ' + esp + 's...';
+            toast('Alta demanda en Gemini · reintento en ' + esp + 's');
+            iaPregRetryTimer = setTimeout(() => preguntarIA(true), esp * 1000);
+            return;
+          }
+          throw new Error(j.detalle || j.error || 'Error consultando IA');
+        }
+        if (box) {
+          box.textContent = j.respuesta || 'Sin respuesta';
+          box.style.display = 'block';
+        }
+        try { localStorage.setItem('zram_ia_ult_resp', j.respuesta || ''); } catch (_) {}
+      } catch (e) {
+        if (box) {
+          box.textContent = 'Error: ' + (e.message || 'No se pudo consultar');
+          box.style.display = 'block';
+        }
+        toast(e.message || 'Error consultando IA');
+      } finally {
+        if (btn && !programado) { btn.disabled = false; btn.textContent = 'Consultar'; }
+      }
+    }
+
+    try {
+      const _ur = localStorage.getItem('zram_ia_ult_resp');
+      const _rb = document.getElementById('iaRespBox');
+      if (_ur && _rb) { _rb.textContent = _ur; _rb.style.display = 'block'; }
+    } catch (_) {}
+
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && tabActual === 'cronos') cargarEstadoIA(); });
   
     let confirmarLimpiarTs = 0;
     async function limpiarHistorial() {

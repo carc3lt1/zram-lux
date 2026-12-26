@@ -13,6 +13,13 @@ MEM_FILE="$MOD/ia_memoria.txt"
 MEM_CTX_FILE="$MOD/ia_mem_ctx.txt"
 DIAG_FILE="$MOD/ia_diagnostico.txt"
 CTX_FILE="$MOD/ia_ctx.json"
+HW_BIN="$MOD/bin/zram-hw"
+HW_FILE="$MOD/ia_hw.json"
+ANALISIS_FILE="$MOD/ia_analisis.txt"
+VMSTAT_PREV="$MOD/.ia_vmstat_prev"
+EXP_FILE="$MOD/.ia_exp.txt"
+PREG_FILE="$MOD/ia_pregunta.txt"
+RETRY_FILE="$MOD/.ia_reintento"
 FLAG_FILE="$MOD/ia_pendiente.flag"
 COOL_FILE="$MOD/.ia_ultimo_ts"
 DIA_FILE="$MOD/.ia_dia_cnt"
@@ -171,6 +178,244 @@ guardar_memoria() {
   chmod 0644 "$MEM_FILE" 2>/dev/null || true
 }
 
+es_error_transitorio() {
+  case "$1" in
+    ''|ERR\|http_503\|*|ERR\|http_429\|*|ERR\|http_500\|*|ERR\|http_502\|*|ERR\|http_504\|*|ERR\|http_0\|*|*high\ demand*|*High\ demand*|*overloaded*|*Overloaded*|*temporar*|*timeout*|*timed\ out*|*rate\ limit*|*RESOURCE_EXHAUSTED*|*UNAVAILABLE*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+ejecutar_wasm_ia() {
+  _max="${1:-3}"
+  _base_s="${2:-3}"
+  _int=1
+  SAL=""
+  while [ "$_int" -le "$_max" ]; do
+    SAL=$("$LUX" ejecutar "$MOD/zram_ia.wasm" 2>/dev/null | tail -n 1)
+    if es_error_transitorio "$SAL"; then
+      [ "$_int" -lt "$_max" ] && sleep $((_int * _base_s))
+      _int=$((_int + 1))
+    else
+      break
+    fi
+  done
+}
+
+limpiar_reintento() {
+  rm -f "$RETRY_FILE"
+}
+
+leer_reintento_restante() {
+  if [ -r "$RETRY_FILE" ]; then
+    IFS=' ' read -r _rts _fc < "$RETRY_FILE"
+    _now=$(date +%s 2>/dev/null || echo 0)
+    case "$_rts" in
+      ''|*[!0-9]*) printf '0' ;;
+      *)
+        if [ "$_rts" -gt "$_now" ]; then
+          printf '%s' "$((_rts - _now))"
+        else
+          printf '0'
+        fi
+        ;;
+    esac
+    return
+  fi
+  printf '0'
+}
+
+programar_reintento_auto() {
+  _now=$(date +%s 2>/dev/null || echo 0)
+  _fallos=0
+  if [ -r "$RETRY_FILE" ]; then
+    IFS=' ' read -r _rts _fc < "$RETRY_FILE"
+    case "$_fc" in ''|*[!0-9]*) _fc=0 ;; esac
+    _fallos="$_fc"
+  fi
+  _fallos=$((_fallos + 1))
+  case "$_fallos" in
+    1) _esp=180 ;;
+    2) _esp=360 ;;
+    3) _esp=720 ;;
+    *) _esp=1500 ;;
+  esac
+  [ "$_esp" -gt "$COOLDOWN_S" ] && _esp="$COOLDOWN_S"
+  _prox=$((_now + _esp))
+  printf '%s %s\n' "$_prox" "$_fallos" > "$RETRY_FILE"
+  _cool_adj=$((_now - COOLDOWN_S + _esp))
+  [ "$_cool_adj" -lt 0 ] && _cool_adj=0
+  printf '%s\n' "$_cool_adj" > "$COOL_FILE" 2>/dev/null || true
+  printf '%s' "$_esp"
+}
+
+resumen_hw() {
+  [ ! -s "$HW_FILE" ] && [ -f "$HW_BIN" ] && sh "$HW_BIN" >/dev/null 2>&1 || true
+  HW_RES=""
+  HW_CAPS=""
+  if [ -s "$HW_FILE" ]; then
+    _hj=$(cat "$HW_FILE" 2>/dev/null)
+    _hm=$(extraer_str "$_hj" marca)
+    _hmod=$(extraer_str "$_hj" modelo)
+    _hsoc=$(extraer_str "$_hj" soc)
+    _hram=$(extraer_num "$_hj" ram_mb)
+    _htier=$(extraer_str "$_hj" ram_tier)
+    _htopo=$(extraer_str "$_hj" cpu_topo)
+    _halg=$(extraer_str "$_hj" zram_alg)
+    _hgpu=$(extraer_str "$_hj" gpu_backend)
+    _hsz=$(extraer_num "$_hj" solo_zram)
+    _hram_gb=$(awk -v m="${_hram:-0}" 'BEGIN{printf "%.1f", m/1024}')
+    HW_RES=$(limpiar_json "${_hm} ${_hmod} · ${_hsoc} · ${_hram_gb} GiB (${_htier}) · ${_htopo} MHz · ZRAM ${_halg}")
+    if [ "${_hsz:-0}" = "1" ]; then
+      HW_CAPS="solo-zram"
+    else
+      _c=""
+      _addc() { if [ -z "$_c" ]; then _c="$1"; else _c="$_c · $1"; fi; }
+      [ "$(extraer_num "$_hj" cap_uclamp)" = "1" ] && _addc "uclamp"
+      [ "$(extraer_num "$_hj" cap_cpuctl_bg)" = "1" ] && _addc "bg"
+      [ "$(extraer_num "$_hj" cap_compact)" = "1" ] && _addc "compact"
+      [ "$(extraer_num "$_hj" cap_psi_mem)" = "1" ] && _addc "PSI"
+      [ "$(extraer_num "$_hj" cap_gpu)" = "1" ] && _addc "GPU:${_hgpu}"
+      [ "$(extraer_num "$_hj" cap_reposo)" = "1" ] && _addc "Reposo"
+      HW_CAPS=$(limpiar_json "$_c")
+    fi
+  fi
+}
+
+recolectar_forense() {
+  [ -f "$HW_BIN" ] && sh "$HW_BIN" >/dev/null 2>&1 || true
+
+  RAM_MB=8192; LIVE_MODO="diario"; LIVE_BAT=350; LIVE_SOC=450; LIVE_MEM=0; LIVE_LIM=3072
+  LIVE_HUGE=0; LIVE_PSI="0.00"; LIVE_CPU=20; CUR_BG=50; CUR_SW=100; CUR_VF=50
+  CUR_UCL=25; CUR_PREV=390; CUR_REP=80; CUR_ZIDX=1; CUR_PERFIL="equilibrado"
+
+  if [ -n "$EST_JSON" ]; then
+    v=$(extraer_num "$EST_JSON" ram_mb); [ -n "$v" ] && RAM_MB="$v"
+    v=$(extraer_str "$EST_JSON" soc_efectivo); [ -n "$v" ] && LIVE_MODO="$v"
+    v=$(extraer_num "$EST_JSON" temp_batt_d); [ -n "$v" ] && LIVE_BAT="$v"
+    v=$(extraer_num "$EST_JSON" temp_soc_d); [ -n "$v" ] && LIVE_SOC="$v"
+    v=$(extraer_num "$EST_JSON" mem_mb); [ -n "$v" ] && LIVE_MEM="$v"
+    v=$(extraer_num "$EST_JSON" memlimit_mb); [ -n "$v" ] && LIVE_LIM="$v"
+    v=$(extraer_num "$EST_JSON" huge); [ -n "$v" ] && LIVE_HUGE="$v"
+    v=$(extraer_str "$EST_JSON" psi_avg10); [ -n "$v" ] && LIVE_PSI="$v"
+    v=$(extraer_num "$EST_JSON" cpu_pct); [ -n "$v" ] && LIVE_CPU="$v"
+    v=$(extraer_num "$EST_JSON" bg_diario); [ -n "$v" ] && CUR_BG="$v"
+    v=$(extraer_num "$EST_JSON" vm_swap); [ -n "$v" ] && CUR_SW="$v"
+    v=$(extraer_num "$EST_JSON" vm_vfs); [ -n "$v" ] && CUR_VF="$v"
+    v=$(extraer_num "$EST_JSON" cronos_uclamp); [ -n "$v" ] && CUR_UCL="$v"
+    v=$(extraer_num "$EST_JSON" cronos_prev_bat); [ -n "$v" ] && CUR_PREV="$v"
+    v=$(extraer_num "$EST_JSON" cronos_techo_rep); [ -n "$v" ] && CUR_REP="$v"
+    v=$(extraer_num "$EST_JSON" cronos_zram_idx); [ -n "$v" ] && CUR_ZIDX="$v"
+    v=$(extraer_str "$EST_JSON" perfil); [ -n "$v" ] && CUR_PERFIL="$v"
+  fi
+
+  Z_ORIG_MB=0; Z_COMPR_MB=0; Z_USED_MB=0; Z_MLIM_MB="$LIVE_LIM"; Z_SAVED_MB=0; Z_RATIO_X100=100; Z_HUGE_MB=0
+  if [ -r /sys/block/zram0/mm_stat ]; then
+    set -- $(awk '{orig=int($1/1048576); compr=int($2/1048576); used=int($3/1048576); lim=int($4/1048576); huge=int(($8+0)*4/1024); saved=orig-used; if(saved<0) saved=0; ratio=(compr>0)?int(orig*100/compr):100; printf "%d %d %d %d %d %d %d", orig, compr, used, lim, saved, ratio, huge}' /sys/block/zram0/mm_stat 2>/dev/null)
+    if [ -n "$1" ]; then
+      Z_ORIG_MB="$1"; Z_COMPR_MB="$2"; Z_USED_MB="$3"
+      [ "${4:-0}" -gt 0 ] && Z_MLIM_MB="$4"
+      Z_SAVED_MB="${5:-0}"; Z_RATIO_X100="${6:-100}"; Z_HUGE_MB="${7:-0}"
+      [ "$LIVE_MEM" -eq 0 ] && [ "$Z_USED_MB" -gt 0 ] && LIVE_MEM="$Z_USED_MB"
+      [ "$Z_MLIM_MB" -gt 0 ] && LIVE_LIM="$Z_MLIM_MB"
+    fi
+  fi
+
+  MEM_AVAIL_MB=0; MEM_DIRTY_MB=0
+  if [ -r /proc/meminfo ]; then
+    set -- $(awk '/^MemAvailable:/{a=int($2/1024)} /^Dirty:/{d=int($2/1024)} END{printf "%d %d", a+0, d+0}' /proc/meminfo 2>/dev/null)
+    MEM_AVAIL_MB="${1:-0}"; MEM_DIRTY_MB="${2:-0}"
+  fi
+
+  PSI_CPU="na"; PSI_IO="na"
+  [ -r /proc/pressure/cpu ] && PSI_CPU=$(awk '/^some /{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub(/^avg10=/,"",$i); print $i; exit}}' /proc/pressure/cpu 2>/dev/null)
+  [ -r /proc/pressure/io ] && PSI_IO=$(awk '/^some /{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub(/^avg10=/,"",$i); print $i; exit}}' /proc/pressure/io 2>/dev/null)
+  [ -z "$PSI_CPU" ] && PSI_CPU="na"
+  [ -z "$PSI_IO" ] && PSI_IO="na"
+
+  VM_DELTA_OK=0; SWPIN_PM=0; SWPOUT_PM=0; MAJ_PM=0; OOM_DELTA=0
+  NOW_TS=$(date +%s 2>/dev/null || echo 0)
+  if [ -r /proc/vmstat ]; then
+    set -- $(awk '/^(pswpin|pswpout|pgmajfault|oom_kill) /{a[$1]=$2} END{printf "%d %d %d %d", a["pswpin"]+0, a["pswpout"]+0, a["pgmajfault"]+0, a["oom_kill"]+0}' /proc/vmstat 2>/dev/null)
+    V_IN="${1:-0}"; V_OUT="${2:-0}"; V_MAJ="${3:-0}"; V_OOM="${4:-0}"
+    if [ -r "$VMSTAT_PREV" ]; then
+      IFS=' ' read -r P_TS P_IN P_OUT P_MAJ P_OOM < "$VMSTAT_PREV"
+      set -- $(awk -v n="$NOW_TS" -v p="${P_TS:-0}" -v ci="$V_IN" -v pi="${P_IN:-0}" -v co="$V_OUT" -v po="${P_OUT:-0}" -v cm="$V_MAJ" -v pm="${P_MAJ:-0}" -v ck="$V_OOM" -v pk="${P_OOM:-0}" 'BEGIN{dt=n-p; if(dt>=10 && ci>=pi && co>=po && cm>=pm && ck>=pk){printf "1 %d %d %d %d", int((ci-pi)*60/dt), int((co-po)*60/dt), int((cm-pm)*60/dt), int(ck-pk)} else {print "0 0 0 0 0"}}')
+      VM_DELTA_OK="${1:-0}"; SWPIN_PM="${2:-0}"; SWPOUT_PM="${3:-0}"; MAJ_PM="${4:-0}"; OOM_DELTA="${5:-0}"
+    fi
+    [ "${1:-0}" != "no_save" ] && printf '%s %s %s %s %s\n' "$NOW_TS" "$V_IN" "$V_OUT" "$V_MAJ" "$V_OOM" > "$VMSTAT_PREV"
+  fi
+
+  BAT_PCT=50; BAT_ST="Unknown"; BAT_MA=0
+  [ -r /sys/class/power_supply/battery/capacity ] && IFS= read -r BAT_PCT < /sys/class/power_supply/battery/capacity
+  [ -r /sys/class/power_supply/battery/status ] && IFS= read -r BAT_ST < /sys/class/power_supply/battery/status
+  if [ -r /sys/class/power_supply/battery/current_now ]; then
+    IFS= read -r _raw_ma < /sys/class/power_supply/battery/current_now
+    BAT_MA=$(awk -v v="${_raw_ma:-0}" 'BEGIN{a=(v<0)?-v:v; if(a>20000) v=int(v/1000); printf "%d", v}')
+  fi
+  case "$BAT_PCT" in ''|*[!0-9]*) BAT_PCT=50 ;; esac
+  BAT_ST=$(limpiar_json "$BAT_ST")
+
+  TOP_APPS=$( (ps -A -o RSS,ARGS 2>/dev/null || true) | awk 'NR>1 && $1 ~ /^[0-9]+$/ && $1 >= 25600 {pkg=$2; sub(/:.*/,"",pkg); if(pkg ~ /\./ && pkg !~ /^\//) sum[pkg]+=$1} END{for(p in sum) printf "%d %s\n", int(sum[p]/1024), p}' | sort -rn | head -n 4 | awk '{if(n++) printf ", "; printf "%s:%dM", $2, $1}')
+  [ -z "$TOP_APPS" ] && TOP_APPS="sin apps pesadas"
+  TOP_APPS=$(limpiar_json "$TOP_APPS")
+
+  REP_TXT="desactivado"
+  if [ -r "$MOD/reposo_cfg.txt" ]; then
+    _ra=0; _rm="suave"; _re=3
+    while IFS='=' read -r _rk _rv; do
+      case "$_rk" in
+        activo) _ra="$_rv" ;;
+        modo) _rm="$_rv" ;;
+        espera_min) _re="$_rv" ;;
+      esac
+    done < "$MOD/reposo_cfg.txt"
+    _ri=0; [ -s "$MOD/reposo_ignorar.txt" ] && _ri=$(wc -l < "$MOD/reposo_ignorar.txt" | tr -d ' ')
+    _ru="sin limpiezas"
+    [ -r "$MOD/reposo_ultimo.txt" ] && IFS= read -r _ru < "$MOD/reposo_ultimo.txt"
+    REP_TXT=$(limpiar_json "activo=${_ra} modo=${_rm} espera=${_re}m ignoradas=${_ri} ult=${_ru}")
+  fi
+
+  ULT_ID=0; ULT_DUR=0; ULT_BAT="$LIVE_BAT"; ULT_SOC="$LIVE_SOC"; ULT_PEND=0; ULT_GPU=0; ULT_CPU="$LIVE_CPU"; ULT_NOTA=85; PCT_N1=0; PCT_N2=0
+  H_JSON=$("$CTL" historial 2>/dev/null || true)
+  PRIM_SES=$(printf '%s' "$H_JSON" | tr '{' '\n' | grep '"dur_s"' | head -n 1)
+  if [ -n "$PRIM_SES" ]; then
+    v=$(extraer_num "$PRIM_SES" id); [ -n "$v" ] && ULT_ID="$v"
+    v=$(extraer_num "$PRIM_SES" dur_s); [ -n "$v" ] && ULT_DUR="$v"
+    v=$(extraer_num "$PRIM_SES" pico_bat_d); [ -n "$v" ] && ULT_BAT="$v"
+    v=$(extraer_num "$PRIM_SES" pico_soc_d); [ -n "$v" ] && ULT_SOC="$v"
+    v=$(extraer_num "$PRIM_SES" max_pend_dm); [ -n "$v" ] && ULT_PEND="$v"
+    v=$(extraer_num "$PRIM_SES" gpu_prom); [ -n "$v" ] && ULT_GPU="$v"
+    v=$(extraer_num "$PRIM_SES" cpu_prom); [ -n "$v" ] && ULT_CPU="$v"
+    v=$(extraer_num "$PRIM_SES" nota); [ -n "$v" ] && ULT_NOTA="$v"
+    S_N1=$(extraer_num "$PRIM_SES" s_n1); [ -z "$S_N1" ] && S_N1=0
+    S_N2=$(extraer_num "$PRIM_SES" s_n2); [ -z "$S_N2" ] && S_N2=0
+    if [ "$ULT_DUR" -gt 0 ]; then
+      PCT_N1=$((S_N1 * 100 / ULT_DUR))
+      PCT_N2=$((S_N2 * 100 / ULT_DUR))
+    fi
+  fi
+}
+
+escribir_ctx_ia() {
+  rm -f "$MEM_CTX_FILE"
+  if [ -s "$MEM_FILE" ]; then
+    _mflat=""
+    while IFS= read -r _ml; do
+      _ml=$(limpiar_json "$_ml")
+      [ -z "$_ml" ] && continue
+      if [ -z "$_mflat" ]; then _mflat="$_ml"; else _mflat="${_mflat} ; ${_ml}"; fi
+    done < "$MEM_FILE"
+    [ -n "$_mflat" ] && printf '%s\n' "$_mflat" | cut -c1-1800 > "$MEM_CTX_FILE"
+  fi
+  printf '{"ram_mb":%s,"live_modo":"%s","live_bat":%s,"live_soc":%s,"live_mem":%s,"live_lim":%s,"live_huge":%s,"live_psi":"%s","live_cpu":%s,"cur_bg":%s,"cur_sw":%s,"cur_vf":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s,"ult_id":%s,"ult_dur":%s,"ult_bat":%s,"ult_soc":%s,"ult_pend":%s,"ult_gpu":%s,"ult_cpu":%s,"ult_nota":%s,"pct_n1":%s,"pct_n2":%s,"z_orig_mb":%s,"z_compr_mb":%s,"z_saved_mb":%s,"z_ratio_x100":%s,"z_huge_mb":%s,"mem_avail_mb":%s,"mem_dirty_mb":%s,"psi_cpu":"%s","psi_io":"%s","vm_delta_ok":%s,"swpin_pm":%s,"swpout_pm":%s,"maj_pm":%s,"oom_delta":%s,"bat_pct":%s,"bat_st":"%s","bat_ma":%s,"top_apps":"%s","rep_txt":"%s","exp_txt":"%s"}\n' \
+    "$RAM_MB" "$LIVE_MODO" "$LIVE_BAT" "$LIVE_SOC" "$LIVE_MEM" "$LIVE_LIM" "$LIVE_HUGE" "$LIVE_PSI" "$LIVE_CPU" "$CUR_BG" "$CUR_SW" "$CUR_VF" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" "$ULT_ID" "$ULT_DUR" "$ULT_BAT" "$ULT_SOC" "$ULT_PEND" "$ULT_GPU" "$ULT_CPU" "$ULT_NOTA" "$PCT_N1" "$PCT_N2" \
+    "$Z_ORIG_MB" "$Z_COMPR_MB" "$Z_SAVED_MB" "$Z_RATIO_X100" "$Z_HUGE_MB" "$MEM_AVAIL_MB" "$MEM_DIRTY_MB" "$PSI_CPU" "$PSI_IO" "$VM_DELTA_OK" "$SWPIN_PM" "$SWPOUT_PM" "$MAJ_PM" "$OOM_DELTA" "$BAT_PCT" "$BAT_ST" "$BAT_MA" "$TOP_APPS" "$REP_TXT" "$EXP_TXT" > "$CTX_FILE"
+}
+
 INT_MIN=$(leer_intervalo)
 PANT_OFF=0
 if pantalla_apagada; then
@@ -184,6 +429,15 @@ COOLDOWN_S=$((EFF_MIN * 60))
 MAX_AUTO_DIA=$(calc_max_dia "$INT_MIN")
 
 case "${1:-manual}" in
+  --hw)
+    if [ -f "$HW_BIN" ]; then
+      sh "$HW_BIN" "${2:-leer}"
+    else
+      printf '{"ok":false,"error":"sin_zram_hw"}\n'
+      exit 1
+    fi
+    exit 0
+    ;;
   --clave)
     shift
     KEY_VAL=$(printf '%s' "$*" | tr -d '\r\n ')
@@ -208,7 +462,7 @@ case "${1:-manual}" in
     exit 0
     ;;
   --borrar-clave)
-    rm -f "$KEY_FILE" "$DIAG_FILE" "$CTX_FILE" "$MEM_CTX_FILE" "$FLAG_FILE" "$FIRMA_FILE"
+    rm -f "$KEY_FILE" "$DIAG_FILE" "$ANALISIS_FILE" "$EXP_FILE" "$PREG_FILE" "$RETRY_FILE" "$CTX_FILE" "$MEM_CTX_FILE" "$FLAG_FILE" "$FIRMA_FILE"
     printf '{"ok":true,"ia_key_ok":0,"ia_auto":%s,"ia_modelo":"%s","ia_diag":""}\n' "$(leer_auto)" "$(limpiar_json "$(leer_modelo)")"
     exit 0
     ;;
@@ -246,7 +500,7 @@ case "${1:-manual}" in
     exit 0
     ;;
   --limpiar-memoria)
-    rm -f "$MEM_FILE" "$MEM_CTX_FILE" "$FIRMA_FILE"
+    rm -f "$MEM_FILE" "$MEM_CTX_FILE" "$FIRMA_FILE" "$EXP_FILE"
     printf '{"ok":true,"ia_mem_n":0,"ia_mem_max":%s}\n' "$MAX_MEM"
     exit 0
     ;;
@@ -258,9 +512,60 @@ case "${1:-manual}" in
     MEM_N=$(contar_memoria)
     DIAG=""
     [ -s "$DIAG_FILE" ] && DIAG=$(limpiar_json "$(head -n 1 "$DIAG_FILE")")
-    printf '{"ok":true,"ia_key_ok":%s,"ia_auto":%s,"ia_hoy":%s,"ia_max_dia":%s,"ia_intervalo":%s,"ia_int_efectivo":%s,"ia_pantalla_off":%s,"ia_mem_n":%s,"ia_mem_max":%s,"ia_modelo":"%s","ia_diag":"%s"}\n' \
-      "$K_OK" "$A_ON" "$HOY_CNT" "$MAX_AUTO_DIA" "$INT_MIN" "$EFF_MIN" "$PANT_OFF" "$MEM_N" "$MAX_MEM" "$(limpiar_json "$(leer_modelo)")" "$DIAG"
+    ANAL=""
+    [ -s "$ANALISIS_FILE" ] && ANAL=$(limpiar_json "$(head -n 1 "$ANALISIS_FILE")")
+    resumen_hw
+    IA_RET_S=$(leer_reintento_restante)
+    printf '{"ok":true,"ia_key_ok":%s,"ia_auto":%s,"ia_hoy":%s,"ia_max_dia":%s,"ia_intervalo":%s,"ia_int_efectivo":%s,"ia_pantalla_off":%s,"ia_mem_n":%s,"ia_mem_max":%s,"ia_modelo":"%s","ia_diag":"%s","ia_analisis":"%s","ia_hw_resumen":"%s","ia_hw_caps":"%s","ia_reintento_s":%s}\n' \
+      "$K_OK" "$A_ON" "$HOY_CNT" "$MAX_AUTO_DIA" "$INT_MIN" "$EFF_MIN" "$PANT_OFF" "$MEM_N" "$MAX_MEM" "$(limpiar_json "$(leer_modelo)")" "$DIAG" "$ANAL" "$HW_RES" "$HW_CAPS" "$IA_RET_S"
     exit 0
+    ;;
+  preguntar)
+    shift
+    PREG_RAW=$(limpiar_json "$*" | tr '|' ' ' | cut -c1-240)
+    if [ -z "$PREG_RAW" ]; then
+      printf '{"ok":false,"error":"pregunta_vacia"}\n'
+      exit 1
+    fi
+    if [ ! -s "$KEY_FILE" ]; then
+      printf '{"ok":false,"error":"falta_api_key"}\n'
+      exit 1
+    fi
+    if ! tiene_red; then
+      printf '{"ok":false,"error":"sin_red"}\n'
+      exit 1
+    fi
+    ES_AUTO=0
+    EXP_TXT="consulta directa solo lectura"
+    EST_JSON=$("$CTL" estado 2>/dev/null || true)
+    recolectar_forense
+    escribir_ctx_ia
+    printf '%s\n' "$PREG_RAW" > "$PREG_FILE"
+    ejecutar_wasm_ia 3 3
+    rm -f "$PREG_FILE" "$CTX_FILE" "$MEM_CTX_FILE"
+    case "$SAL" in
+      ASK\|*)
+        limpiar_reintento
+        printf '%s\n' "$SAL" | {
+          IFS='|' read -r _ask_tag _ask_mod _ask_resp
+          printf '{"ok":true,"ia_modelo":"%s","respuesta":"%s"}\n' "$(limpiar_json "$_ask_mod")" "$(limpiar_json "$_ask_resp")"
+        }
+        exit 0
+        ;;
+      ERR\|*)
+        _tr=0
+        es_error_transitorio "$SAL" && _tr=1
+        printf '%s\n' "$SAL" | {
+          IFS='|' read -r _e_tag _e_cod _e_det
+          printf '{"ok":false,"error":"%s","detalle":"%s","reintentable":%s,"reintento_en_s":%s}\n'             "$(limpiar_json "$_e_cod")" "$(limpiar_json "$_e_det")" "$_tr" "$([ "$_tr" -eq 1 ] && echo 10 || echo 0)"
+        }
+        exit 1
+        ;;
+      *)
+        printf '{"ok":false,"error":"ia_sin_respuesta","reintentable":1,"reintento_en_s":10}\n'
+        exit 1
+        ;;
+    esac
     ;;
 esac
 
@@ -325,6 +630,9 @@ if [ "$ES_AUTO" -eq 1 ] && ! tiene_red; then
   exit 0
 fi
 
+# 1b. Garantizar perfil de hardware real (ia_hw.json)
+[ -f "$HW_BIN" ] && sh "$HW_BIN" >/dev/null 2>&1 || true
+
 RAM_MB=8192
 LIVE_MODO="diario"
 LIVE_BAT=350
@@ -363,6 +671,106 @@ if [ -n "$EST_JSON" ]; then
   v=$(extraer_str "$EST_JSON" perfil); [ -n "$v" ] && CUR_PERFIL="$v"
 fi
 
+# 1c. Recolector forense real del kernel (mm_stat, meminfo, PSI, vmstat delta, bateria, top apps, reposo)
+Z_ORIG_MB=0; Z_COMPR_MB=0; Z_USED_MB=0; Z_MLIM_MB="$LIVE_LIM"; Z_SAVED_MB=0; Z_RATIO_X100=100; Z_HUGE_MB=0
+if [ -r /sys/block/zram0/mm_stat ]; then
+  set -- $(awk '{orig=int($1/1048576); compr=int($2/1048576); used=int($3/1048576); lim=int($4/1048576); huge=int(($8+0)*4/1024); saved=orig-used; if(saved<0) saved=0; ratio=(compr>0)?int(orig*100/compr):100; printf "%d %d %d %d %d %d %d", orig, compr, used, lim, saved, ratio, huge}' /sys/block/zram0/mm_stat 2>/dev/null)
+  if [ -n "$1" ]; then
+    Z_ORIG_MB="$1"; Z_COMPR_MB="$2"; Z_USED_MB="$3"
+    [ "${4:-0}" -gt 0 ] && Z_MLIM_MB="$4"
+    Z_SAVED_MB="${5:-0}"; Z_RATIO_X100="${6:-100}"; Z_HUGE_MB="${7:-0}"
+    [ "$LIVE_MEM" -eq 0 ] && [ "$Z_USED_MB" -gt 0 ] && LIVE_MEM="$Z_USED_MB"
+    [ "$Z_MLIM_MB" -gt 0 ] && LIVE_LIM="$Z_MLIM_MB"
+  fi
+fi
+
+MEM_AVAIL_MB=0; MEM_DIRTY_MB=0
+if [ -r /proc/meminfo ]; then
+  set -- $(awk '/^MemAvailable:/{a=int($2/1024)} /^Dirty:/{d=int($2/1024)} END{printf "%d %d", a+0, d+0}' /proc/meminfo 2>/dev/null)
+  MEM_AVAIL_MB="${1:-0}"; MEM_DIRTY_MB="${2:-0}"
+fi
+
+PSI_CPU="na"; PSI_IO="na"
+[ -r /proc/pressure/cpu ] && PSI_CPU=$(awk '/^some /{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub(/^avg10=/,"",$i); print $i; exit}}' /proc/pressure/cpu 2>/dev/null)
+[ -r /proc/pressure/io ] && PSI_IO=$(awk '/^some /{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub(/^avg10=/,"",$i); print $i; exit}}' /proc/pressure/io 2>/dev/null)
+[ -z "$PSI_CPU" ] && PSI_CPU="na"
+[ -z "$PSI_IO" ] && PSI_IO="na"
+
+VM_DELTA_OK=0; SWPIN_PM=0; SWPOUT_PM=0; MAJ_PM=0; OOM_DELTA=0
+NOW_TS=$(date +%s 2>/dev/null || echo 0)
+if [ -r /proc/vmstat ]; then
+  set -- $(awk '/^(pswpin|pswpout|pgmajfault|oom_kill) /{a[$1]=$2} END{printf "%d %d %d %d", a["pswpin"]+0, a["pswpout"]+0, a["pgmajfault"]+0, a["oom_kill"]+0}' /proc/vmstat 2>/dev/null)
+  V_IN="${1:-0}"; V_OUT="${2:-0}"; V_MAJ="${3:-0}"; V_OOM="${4:-0}"
+  if [ -r "$VMSTAT_PREV" ]; then
+    IFS=' ' read -r P_TS P_IN P_OUT P_MAJ P_OOM < "$VMSTAT_PREV"
+    set -- $(awk -v n="$NOW_TS" -v p="${P_TS:-0}" -v ci="$V_IN" -v pi="${P_IN:-0}" -v co="$V_OUT" -v po="${P_OUT:-0}" -v cm="$V_MAJ" -v pm="${P_MAJ:-0}" -v ck="$V_OOM" -v pk="${P_OOM:-0}" 'BEGIN{dt=n-p; if(dt>=10 && ci>=pi && co>=po && cm>=pm && ck>=pk){printf "1 %d %d %d %d", int((ci-pi)*60/dt), int((co-po)*60/dt), int((cm-pm)*60/dt), int(ck-pk)} else {print "0 0 0 0 0"}}')
+    VM_DELTA_OK="${1:-0}"; SWPIN_PM="${2:-0}"; SWPOUT_PM="${3:-0}"; MAJ_PM="${4:-0}"; OOM_DELTA="${5:-0}"
+  fi
+  printf '%s %s %s %s %s\n' "$NOW_TS" "$V_IN" "$V_OUT" "$V_MAJ" "$V_OOM" > "$VMSTAT_PREV"
+fi
+
+BAT_PCT=50; BAT_ST="Unknown"; BAT_MA=0
+[ -r /sys/class/power_supply/battery/capacity ] && IFS= read -r BAT_PCT < /sys/class/power_supply/battery/capacity
+[ -r /sys/class/power_supply/battery/status ] && IFS= read -r BAT_ST < /sys/class/power_supply/battery/status
+if [ -r /sys/class/power_supply/battery/current_now ]; then
+  IFS= read -r _raw_ma < /sys/class/power_supply/battery/current_now
+  BAT_MA=$(awk -v v="${_raw_ma:-0}" 'BEGIN{a=(v<0)?-v:v; if(a>20000) v=int(v/1000); printf "%d", v}')
+fi
+case "$BAT_PCT" in ''|*[!0-9]*) BAT_PCT=50 ;; esac
+BAT_ST=$(limpiar_json "$BAT_ST")
+
+TOP_APPS=$( (ps -A -o RSS,ARGS 2>/dev/null || true) | awk 'NR>1 && $1 ~ /^[0-9]+$/ && $1 >= 25600 {pkg=$2; sub(/:.*/,"",pkg); if(pkg ~ /\./ && pkg !~ /^\//) sum[pkg]+=$1} END{for(p in sum) printf "%d %s\n", int(sum[p]/1024), p}' | sort -rn | head -n 4 | awk '{if(n++) printf ", "; printf "%s:%dM", $2, $1}')
+[ -z "$TOP_APPS" ] && TOP_APPS="sin apps pesadas"
+TOP_APPS=$(limpiar_json "$TOP_APPS")
+
+REP_TXT="desactivado"
+if [ -r "$MOD/reposo_cfg.txt" ]; then
+  _ra=0; _rm="suave"; _re=3
+  while IFS='=' read -r _rk _rv; do
+    case "$_rk" in
+      activo) _ra="$_rv" ;;
+      modo) _rm="$_rv" ;;
+      espera_min) _re="$_rv" ;;
+    esac
+  done < "$MOD/reposo_cfg.txt"
+  _ri=0; [ -s "$MOD/reposo_ignorar.txt" ] && _ri=$(wc -l < "$MOD/reposo_ignorar.txt" | tr -d ' ')
+  _ru="sin limpiezas"
+  [ -r "$MOD/reposo_ultimo.txt" ] && IFS= read -r _ru < "$MOD/reposo_ultimo.txt"
+  REP_TXT=$(limpiar_json "activo=${_ra} modo=${_rm} espera=${_re}m ignoradas=${_ri} ult=${_ru}")
+fi
+
+# 1d. Ciclo cerrado: evaluar experimento anterior (Antes vs Despues + auto-rollback seguro)
+CUR_PSI100=$(awk -v p="$LIVE_PSI" 'BEGIN{printf "%d", (p+0)*100}')
+EXP_TXT="sin experimento previo"
+if [ -r "$EXP_FILE" ]; then
+  OLD_IFS="$IFS"
+  IFS='|'
+  read -r E_TS E_MODO E_OBG E_OSW E_OVF E_OPRF E_OUCL E_OPRV E_OREP E_PSI E_BAT E_MAJ E_AVAIL E_DIFF < "$EXP_FILE"
+  IFS="$OLD_IFS"
+  E_DT=$((NOW_TS - ${E_TS:-0}))
+  if [ "$E_DT" -ge 120 ] && [ "$E_DT" -le 86400 ]; then
+    E_MIN=$((E_DT / 60))
+    D_PSI=$((CUR_PSI100 - ${E_PSI:-0}))
+    D_BAT=$((LIVE_BAT - ${E_BAT:-350}))
+    D_MAJ=$((MAJ_PM - ${E_MAJ:-0}))
+    D_AV=$((MEM_AVAIL_MB - ${E_AVAIL:-0}))
+    VEREDICTO="NEUTRO"
+    if [ "$OOM_DELTA" -gt 0 ] || [ "$D_PSI" -ge 150 ] || { [ "$VM_DELTA_OK" -eq 1 ] && [ "$MAJ_PM" -ge 200 ] && [ "$D_MAJ" -ge 80 ]; } || { [ "$BAT_ST" != "Charging" ] && [ "$D_BAT" -ge 20 ] && [ "$E_MODO" = "$LIVE_MODO" ]; }; then
+      VEREDICTO="EMPEORO"
+    elif [ "$D_PSI" -le -30 ] || { [ "$VM_DELTA_OK" -eq 1 ] && [ "$D_MAJ" -le -40 ]; } || { [ "$D_AV" -ge 250 ] && [ "$D_BAT" -le 5 ]; }; then
+      VEREDICTO="MEJORO"
+    fi
+
+    RB_NOTE=""
+    if [ "$ES_AUTO" -eq 1 ] && [ "$VEREDICTO" = "EMPEORO" ] && [ "$E_MODO" = "$LIVE_MODO" ] && { [ "$OOM_DELTA" -gt 0 ] || [ "$D_PSI" -ge 300 ]; }; then
+      "$CTL" ajustar_ia "${E_OBG},${E_OSW},${E_OVF},0" >/dev/null 2>&1 || true
+      CUR_BG="$E_OBG"; CUR_SW="$E_OSW"; CUR_VF="$E_OVF"
+      RB_NOTE=" [AUTO-ROLLBACK aplicado]"
+    fi
+    EXP_TXT=$(limpiar_json "Cambio previo (${E_DIFF}) hace ${E_MIN}m: ${VEREDICTO}${RB_NOTE} (dPSI=${D_PSI}/100, dMaj=${D_MAJ}/m, dAvail=${D_AV}MiB, dBat=${D_BAT}dC, oom=${OOM_DELTA})")
+  fi
+fi
+
 # 2. Capturar ultima partida real (si existe)
 ULT_ID=0
 ULT_DUR=0
@@ -394,11 +802,11 @@ if [ -n "$PRIM_SES" ]; then
   fi
 fi
 
-FIRMA="${LIVE_MODO}_$((LIVE_BAT / 15))_$((LIVE_MEM / 256))_$((LIVE_HUGE / 5000))_${ULT_ID}_$((ULT_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_BG}_${CUR_SW}_${CUR_UCL}_${CUR_REP}"
+FIRMA="${LIVE_MODO}_$((LIVE_BAT / 15))_$((LIVE_MEM / 256))_$((LIVE_HUGE / 5000))_${ULT_ID}_$((ULT_BAT / 10))_$((ULT_SOC / 30))_$((ULT_NOTA / 5))_${CUR_BG}_${CUR_SW}_${CUR_UCL}_${CUR_REP}_${OOM_DELTA}"
 if [ "$ES_AUTO" -eq 1 ]; then
   ULT_FIRMA=""
   [ -s "$FIRMA_FILE" ] && IFS= read -r ULT_FIRMA < "$FIRMA_FILE"
-  if [ "$FIRMA" = "$ULT_FIRMA" ] && [ ! -f "$FLAG_FILE" ]; then
+  if [ "$FIRMA" = "$ULT_FIRMA" ] && [ ! -f "$FLAG_FILE" ] && [ "$OOM_DELTA" -eq 0 ]; then
     date +%s > "$COOL_FILE" 2>/dev/null || true
     printf '{"ok":true,"omitido":"sin_cambios"}\n'
     exit 0
@@ -423,29 +831,21 @@ if [ -s "$MEM_FILE" ]; then
   [ -n "$_mflat" ] && printf '%s\n' "$_mflat" | cut -c1-1800 > "$MEM_CTX_FILE"
 fi
 
-printf '{"ram_mb":%s,"live_modo":"%s","live_bat":%s,"live_soc":%s,"live_mem":%s,"live_lim":%s,"live_huge":%s,"live_psi":"%s","live_cpu":%s,"cur_bg":%s,"cur_sw":%s,"cur_vf":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s,"ult_id":%s,"ult_dur":%s,"ult_bat":%s,"ult_soc":%s,"ult_pend":%s,"ult_gpu":%s,"ult_cpu":%s,"ult_nota":%s,"pct_n1":%s,"pct_n2":%s}\n' \
-  "$RAM_MB" "$LIVE_MODO" "$LIVE_BAT" "$LIVE_SOC" "$LIVE_MEM" "$LIVE_LIM" "$LIVE_HUGE" "$LIVE_PSI" "$LIVE_CPU" "$CUR_BG" "$CUR_SW" "$CUR_VF" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" "$ULT_ID" "$ULT_DUR" "$ULT_BAT" "$ULT_SOC" "$ULT_PEND" "$ULT_GPU" "$ULT_CPU" "$ULT_NOTA" "$PCT_N1" "$PCT_N2" > "$CTX_FILE"
+printf '{"ram_mb":%s,"live_modo":"%s","live_bat":%s,"live_soc":%s,"live_mem":%s,"live_lim":%s,"live_huge":%s,"live_psi":"%s","live_cpu":%s,"cur_bg":%s,"cur_sw":%s,"cur_vf":%s,"cur_ucl":%s,"cur_prev":%s,"cur_rep":%s,"cur_zidx":%s,"ult_id":%s,"ult_dur":%s,"ult_bat":%s,"ult_soc":%s,"ult_pend":%s,"ult_gpu":%s,"ult_cpu":%s,"ult_nota":%s,"pct_n1":%s,"pct_n2":%s,"z_orig_mb":%s,"z_compr_mb":%s,"z_saved_mb":%s,"z_ratio_x100":%s,"z_huge_mb":%s,"mem_avail_mb":%s,"mem_dirty_mb":%s,"psi_cpu":"%s","psi_io":"%s","vm_delta_ok":%s,"swpin_pm":%s,"swpout_pm":%s,"maj_pm":%s,"oom_delta":%s,"bat_pct":%s,"bat_st":"%s","bat_ma":%s,"top_apps":"%s","rep_txt":"%s","exp_txt":"%s"}\n' \
+  "$RAM_MB" "$LIVE_MODO" "$LIVE_BAT" "$LIVE_SOC" "$LIVE_MEM" "$LIVE_LIM" "$LIVE_HUGE" "$LIVE_PSI" "$LIVE_CPU" "$CUR_BG" "$CUR_SW" "$CUR_VF" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" "$CUR_ZIDX" "$ULT_ID" "$ULT_DUR" "$ULT_BAT" "$ULT_SOC" "$ULT_PEND" "$ULT_GPU" "$ULT_CPU" "$ULT_NOTA" "$PCT_N1" "$PCT_N2" \
+  "$Z_ORIG_MB" "$Z_COMPR_MB" "$Z_SAVED_MB" "$Z_RATIO_X100" "$Z_HUGE_MB" "$MEM_AVAIL_MB" "$MEM_DIRTY_MB" "$PSI_CPU" "$PSI_IO" "$VM_DELTA_OK" "$SWPIN_PM" "$SWPOUT_PM" "$MAJ_PM" "$OOM_DELTA" "$BAT_PCT" "$BAT_ST" "$BAT_MA" "$TOP_APPS" "$REP_TXT" "$EXP_TXT" > "$CTX_FILE"
 
-MAX_INT=3
-[ "$ES_AUTO" -eq 1 ] && MAX_INT=2
-INTENTO=1
-SAL=""
-while [ "$INTENTO" -le "$MAX_INT" ]; do
-  SAL=$("$LUX" ejecutar "$MOD/zram_ia.wasm" 2>/dev/null | tail -n 1)
-  case "$SAL" in
-    ERR\|http_503\|*|ERR\|http_429\|*|ERR\|http_500\|*)
-      [ "$INTENTO" -lt "$MAX_INT" ] && sleep $((INTENTO * 2))
-      INTENTO=$((INTENTO + 1))
-      ;;
-    *)
-      break
-      ;;
-  esac
-done
+rm -f "$PREG_FILE"
+if [ "$ES_AUTO" -eq 1 ]; then
+  ejecutar_wasm_ia 2 4
+else
+  ejecutar_wasm_ia 3 3
+fi
 rm -f "$CTX_FILE" "$MEM_CTX_FILE"
 
 case "$SAL" in
   OK\|*)
+    limpiar_reintento
     OLD_IFS="$IFS"
     IFS='|'
     set -- $SAL
@@ -462,6 +862,8 @@ case "$SAL" in
     COMP="$1"
     MODELO_USADO=$(limpiar_json "$2")
     RAZON=$(limpiar_json "$3")
+    ANALISIS=$(limpiar_json "${4:-}")
+    TIP_REPOSO=$(limpiar_json "${5:-}")
 
     if [ "$ES_AUTO" -eq 1 ]; then
       sumar_hoy_cnt
@@ -503,38 +905,64 @@ case "$SAL" in
     [ "$CUR_PERFIL" != "$NEW_PERFIL" ] && add_diff "ZRAM ${CUR_PERFIL}->${NEW_PERFIL}"
     [ "$COMP" = "1" ] && add_diff "ZRAM compactado"
     if [ "$CUR_UCL" != "$NEW_UCL" ] || [ "$CUR_PREV" != "$NEW_PREV" ] || [ "$CUR_REP" != "$NEW_REP" ]; then
-      add_diff "Juegos ${CUR_UCL}/${CUR_REP}%->${NEW_UCL}/${NEW_REP}%"
+      add_diff "Juegos u${CUR_UCL}/p${CUR_PREV}/r${CUR_REP}->u${NEW_UCL}/p${NEW_PREV}/r${NEW_REP}"
     fi
 
     if [ -n "$DIFF" ]; then
       DIAG="Aplicado: ${DIFF} | ${RAZON}"
+      printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+        "$NOW_TS" "$LIVE_MODO" "$CUR_BG" "$CUR_SW" "$CUR_VF" "$CUR_PERFIL" "$CUR_UCL" "$CUR_PREV" "$CUR_REP" \
+        "$CUR_PSI100" "$LIVE_BAT" "$MAJ_PM" "$MEM_AVAIL_MB" "$DIFF" > "$EXP_FILE"
     else
       DIAG="Sin cambios (optimo) | ${RAZON}"
     fi
     DIAG=$(limpiar_json "$DIAG")
     printf '%s\n' "$DIAG" > "$DIAG_FILE"
     chmod 0644 "$DIAG_FILE"
+
+    if [ -n "$ANALISIS" ]; then
+      if [ -n "$TIP_REPOSO" ]; then
+        printf '%s | Reposo: %s\n' "$ANALISIS" "$TIP_REPOSO" > "$ANALISIS_FILE"
+      else
+        printf '%s\n' "$ANALISIS" > "$ANALISIS_FILE"
+      fi
+      chmod 0644 "$ANALISIS_FILE"
+    fi
+
     guardar_memoria "$DIAG"
     MEM_N=$(contar_memoria)
 
     if printf '%s' "$RES" | grep -q '"ok":true'; then
-      printf '%s,"ia_modelo":"%s","ia_diag":"%s","ia_mem_n":%s,"ia_mem_max":%s}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG" "$MEM_N" "$MAX_MEM"
+      printf '%s,"ia_modelo":"%s","ia_diag":"%s","ia_analisis":"%s","ia_tip_reposo":"%s","ia_mem_n":%s,"ia_mem_max":%s}\n' "${RES%\}}" "$MODELO_USADO" "$DIAG" "$ANALISIS" "$TIP_REPOSO" "$MEM_N" "$MAX_MEM"
     else
       printf '%s\n' "$RES"
     fi
     ;;
   ERR\|*)
+    _tr=0
+    _ret_s=0
+    if es_error_transitorio "$SAL"; then
+      _tr=1
+      if [ "$ES_AUTO" -eq 1 ]; then
+        _ret_s=$(programar_reintento_auto)
+      else
+        _ret_s=10
+      fi
+    fi
     [ "$ES_AUTO" -eq 1 ] && respaldo_cronos
-    OLD_IFS="$IFS"
-    IFS='|'
-    set -- $SAL
-    IFS="$OLD_IFS"
-    printf '{"ok":false,"error":"%s","detalle":"%s"}\n' "$(limpiar_json "$2")" "$(limpiar_json "$3")"
+    printf '%s\n' "$SAL" | {
+      IFS='|' read -r _e_tag _e_cod _e_det
+      printf '{"ok":false,"error":"%s","detalle":"%s","reintentable":%s,"reintento_en_s":%s}\n'         "$(limpiar_json "$_e_cod")" "$(limpiar_json "$_e_det")" "$_tr" "$_ret_s"
+    }
     exit 1
     ;;
   *)
-    [ "$ES_AUTO" -eq 1 ] && respaldo_cronos
-    printf '{"ok":false,"error":"ia_sin_respuesta"}\n'
+    _ret_s=10
+    if [ "$ES_AUTO" -eq 1 ]; then
+      _ret_s=$(programar_reintento_auto)
+      respaldo_cronos
+    fi
+    printf '{"ok":false,"error":"ia_sin_respuesta","reintentable":1,"reintento_en_s":%s}\n' "$_ret_s"
     exit 1
     ;;
 esac

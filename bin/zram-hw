@@ -1,0 +1,230 @@
+#!/system/bin/sh
+# Perfilador universal de hardware y capacidades reales del kernel para ZRAM Lux IA
+# Cachea ia_hw.json una vez por arranque (o cuando cambia soc_config.txt / soc_perfil.txt).
+
+MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+HW_JSON="$MOD/ia_hw.json"
+HW_SIG="$MOD/.ia_hw_sig"
+SOC_CFG="$MOD/soc_config.txt"
+SOC_PRF="$MOD/soc_perfil.txt"
+
+limpiar_json() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/["\\]//g; s/  */ /g; s/^ //; s/ $//'
+}
+
+firma_actual() {
+  _bid="0"
+  [ -r /proc/sys/kernel/random/boot_id ] && IFS= read -r _bid < /proc/sys/kernel/random/boot_id
+  _c1="0"
+  [ -f "$SOC_CFG" ] && _c1=$(wc -c < "$SOC_CFG" | tr -d ' ')
+  _c2="none"
+  [ -r "$SOC_PRF" ] && IFS= read -r _c2 < "$SOC_PRF"
+  _s3="0"
+  { [ -f "$MOD/solo_zram" ] || [ -f "$MOD/solo_zram.flag" ]; } && _s3="1"
+  printf '%s|%s|%s|%s' "$_bid" "$_c1" "$_c2" "$_s3"
+}
+
+if [ "${1:-leer}" != "refrescar" ] && [ -s "$HW_JSON" ] && [ -r "$HW_SIG" ]; then
+  IFS= read -r _old_sig < "$HW_SIG"
+  _cur_sig=$(firma_actual)
+  if [ "$_old_sig" = "$_cur_sig" ]; then
+    cat "$HW_JSON"
+    exit 0
+  fi
+fi
+
+# 1. Identidad del dispositivo (universal)
+MODELO=""
+MARCA=""
+SOC=""
+ANDROID=""
+SDK="0"
+if command -v getprop >/dev/null 2>&1; then
+  MODELO=$(getprop ro.product.model 2>/dev/null)
+  [ -z "$MODELO" ] && MODELO=$(getprop ro.product.device 2>/dev/null)
+  MARCA=$(getprop ro.product.manufacturer 2>/dev/null)
+  [ -z "$MARCA" ] && MARCA=$(getprop ro.product.brand 2>/dev/null)
+  SOC=$(getprop ro.soc.model 2>/dev/null)
+  [ -z "$SOC" ] && SOC=$(getprop ro.board.platform 2>/dev/null)
+  [ -z "$SOC" ] && SOC=$(getprop ro.hardware 2>/dev/null)
+  ANDROID=$(getprop ro.build.version.release 2>/dev/null)
+  SDK=$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '0-9')
+fi
+[ -z "$MODELO" ] && MODELO="Android"
+[ -z "$MARCA" ] && MARCA="Generico"
+[ -z "$SOC" ] && SOC="Desconocido"
+[ -z "$ANDROID" ] && ANDROID="?"
+[ -z "$SDK" ] && SDK="0"
+KERNEL=$(uname -r 2>/dev/null | cut -c1-48)
+[ -z "$KERNEL" ] && KERNEL="?"
+
+# 2. RAM real y categoria
+RAM_MB=$(awk '/^MemTotal:/{printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null)
+case "$RAM_MB" in ''|*[!0-9]*) RAM_MB=4096 ;; esac
+if [ "$RAM_MB" -le 4200 ]; then
+  RAM_TIER="baja"
+elif [ "$RAM_MB" -le 6500 ]; then
+  RAM_TIER="media"
+elif [ "$RAM_MB" -le 10500 ]; then
+  RAM_TIER="alta"
+else
+  RAM_TIER="ultra"
+fi
+
+# 3. Topologia CPU universal (policy* o fallback cpuinfo)
+CPU_CORES=0
+CPU_CLUSTERS=0
+CPU_MAX_MHZ=0
+CPU_TOPO=""
+CPU_GOV=""
+for _p in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -d "$_p" ] || continue
+  CPU_CLUSTERS=$((CPU_CLUSTERS + 1))
+  _rc=""
+  [ -r "$_p/related_cpus" ] && IFS= read -r _rc < "$_p/related_cpus"
+  _nc=0
+  for _c in $_rc; do _nc=$((_nc + 1)); done
+  [ "$_nc" -eq 0 ] && _nc=1
+  CPU_CORES=$((CPU_CORES + _nc))
+  _mk=0
+  [ -r "$_p/cpuinfo_max_freq" ] && IFS= read -r _mk < "$_p/cpuinfo_max_freq"
+  case "$_mk" in ''|*[!0-9]*) _mk=0 ;; esac
+  _mhz=$((_mk / 1000))
+  [ "$_mhz" -gt "$CPU_MAX_MHZ" ] && CPU_MAX_MHZ="$_mhz"
+  if [ -z "$CPU_GOV" ] && [ -r "$_p/scaling_governor" ]; then
+    IFS= read -r CPU_GOV < "$_p/scaling_governor"
+  fi
+  if [ -z "$CPU_TOPO" ]; then
+    CPU_TOPO="${_nc}x${_mhz}"
+  else
+    CPU_TOPO="${CPU_TOPO}+${_nc}x${_mhz}"
+  fi
+done
+if [ "$CPU_CORES" -eq 0 ]; then
+  CPU_CORES=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 4)
+  CPU_TOPO="${CPU_CORES}cores"
+fi
+[ -z "$CPU_GOV" ] && CPU_GOV="unknown"
+
+# Clasificacion objetiva de gama
+if [ "$RAM_MB" -le 4200 ] || [ "$CPU_MAX_MHZ" -gt 0 -a "$CPU_MAX_MHZ" -lt 2100 ]; then
+  CLASE_HW="gama_baja"
+elif [ "$RAM_MB" -ge 8000 ] && [ "$CPU_MAX_MHZ" -ge 2800 ]; then
+  CLASE_HW="gama_alta"
+else
+  CLASE_HW="gama_media"
+fi
+
+# 4. Capacidades reales desde soc_config.txt y modo solo_zram
+SOLO_ZRAM=0
+if [ -f "$MOD/solo_zram" ] || [ -f "$MOD/solo_zram.flag" ]; then
+  SOLO_ZRAM=1
+elif [ -r "$SOC_PRF" ] && grep -qi 'solo' "$SOC_PRF" 2>/dev/null; then
+  SOLO_ZRAM=1
+fi
+
+GPU_BACKEND="none"
+DRAM_DIR=""
+THERM_SOC=""
+THERM_BATT=""
+NET_CC_ORIG=""
+NET_CC_JUEGOS=""
+SOC_UCLAMP=0
+if [ -r "$SOC_CFG" ]; then
+  while IFS='=' read -r _k _v; do
+    case "$_k" in
+      cpu_uclamp) [ "$_v" = "1" ] && SOC_UCLAMP=1 ;;
+      gpu_backend) [ -n "$_v" ] && GPU_BACKEND="$_v" ;;
+      dram_dir) [ -n "$_v" ] && DRAM_DIR="$_v" ;;
+      therm_soc) [ -n "$_v" ] && THERM_SOC="$_v" ;;
+      therm_batt) [ -n "$_v" ] && THERM_BATT="$_v" ;;
+      net_cc_orig) [ -n "$_v" ] && NET_CC_ORIG="$_v" ;;
+      net_cc_juegos) [ -n "$_v" ] && NET_CC_JUEGOS="$_v" ;;
+    esac
+  done < "$SOC_CFG"
+else
+  SOLO_ZRAM=1
+fi
+
+# 5. Capacidades reales de ZRAM
+ZRAM_OK=0
+ZRAM_ALG="none"
+ZRAM_ALGS=""
+ZRAM_DISK_MB=0
+CAP_COMPACT=0
+CAP_MEMLIMIT=0
+CAP_WRITEBACK=0
+if [ -d /sys/block/zram0 ]; then
+  ZRAM_OK=1
+  if [ -r /sys/block/zram0/comp_algorithm ]; then
+    _raw_alg=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null)
+    ZRAM_ALG=$(printf '%s' "$_raw_alg" | sed -n 's/.*\[\([^]]*\)\].*/\1/p')
+    [ -z "$ZRAM_ALG" ] && ZRAM_ALG=$(printf '%s' "$_raw_alg" | awk '{print $1}')
+    ZRAM_ALGS=$(printf '%s' "$_raw_alg" | tr -d '[]')
+  fi
+  if [ -r /sys/block/zram0/disksize ]; then
+    ZRAM_DISK_MB=$(awk '{printf "%d", $1/1048576}' /sys/block/zram0/disksize 2>/dev/null)
+    case "$ZRAM_DISK_MB" in ''|*[!0-9]*) ZRAM_DISK_MB=0 ;; esac
+  fi
+  [ -e /sys/block/zram0/compact ] && CAP_COMPACT=1
+  if [ -e /sys/block/zram0/mem_limit ] || [ -r /sys/block/zram0/mm_stat ]; then
+    CAP_MEMLIMIT=1
+  fi
+  if [ -r /sys/block/zram0/backing_dev ]; then
+    _bd=$(cat /sys/block/zram0/backing_dev 2>/dev/null | tr -d '\r\n ')
+    [ -n "$_bd" ] && [ "$_bd" != "none" ] && CAP_WRITEBACK=1
+  fi
+fi
+
+# 6. Capacidades reales del kernel (nodos realmente presentes)
+CAP_UCLAMP=0
+[ "$SOLO_ZRAM" -eq 0 ] && { [ -e /dev/cpuctl/top-app/cpu.uclamp.min ] || [ "$SOC_UCLAMP" -eq 1 ]; } && CAP_UCLAMP=1
+
+CAP_CPUCTL_BG=0
+BG_CTRL="none"
+if [ "$SOLO_ZRAM" -eq 0 ]; then
+  if [ -e /dev/cpuctl/background/cpu.uclamp.max ]; then
+    CAP_CPUCTL_BG=1; BG_CTRL="uclamp.max"
+  elif [ -e /dev/cpuctl/background/cpu.max ]; then
+    CAP_CPUCTL_BG=1; BG_CTRL="cpu.max"
+  elif [ -e /dev/cpuctl/background/cpu.shares ]; then
+    CAP_CPUCTL_BG=1; BG_CTRL="cpu.shares"
+  fi
+fi
+
+CAP_PSI_MEM=0; [ -r /proc/pressure/memory ] && CAP_PSI_MEM=1
+CAP_PSI_CPU=0; [ -r /proc/pressure/cpu ] && CAP_PSI_CPU=1
+CAP_PSI_IO=0;  [ -r /proc/pressure/io ] && CAP_PSI_IO=1
+
+CAP_GPU=0
+[ "$SOLO_ZRAM" -eq 0 ] && [ "$GPU_BACKEND" != "none" ] && [ -n "$GPU_BACKEND" ] && CAP_GPU=1
+
+CAP_DRAM=0
+[ "$SOLO_ZRAM" -eq 0 ] && [ -n "$DRAM_DIR" ] && [ -d "$DRAM_DIR" ] && CAP_DRAM=1
+
+CAP_TEMP_SOC=0
+[ -n "$THERM_SOC" ] && [ -r "$THERM_SOC" ] && CAP_TEMP_SOC=1
+
+CAP_TEMP_BATT=0
+{ [ -n "$THERM_BATT" ] && [ -r "$THERM_BATT" ]; } || [ -r /sys/class/power_supply/battery/temp ] && CAP_TEMP_BATT=1
+
+CAP_VM_SWAP=0; [ -e /proc/sys/vm/swappiness ] && CAP_VM_SWAP=1
+CAP_VM_VFS=0;  [ -e /proc/sys/vm/vfs_cache_pressure ] && CAP_VM_VFS=1
+CAP_REPOSO=0;  [ -f "$MOD/bin/zram-reposo" ] && CAP_REPOSO=1
+
+_tmp="$MOD/.ia_hw.json.tmp"
+printf '{"ok":true,"modelo":"%s","marca":"%s","soc":"%s","android":"%s","sdk":%s,"kernel":"%s","ram_mb":%s,"ram_tier":"%s","clase_hw":"%s","cpu_cores":%s,"cpu_clusters":%s,"cpu_max_mhz":%s,"cpu_topo":"%s","cpu_gov":"%s","solo_zram":%s,"zram_ok":%s,"zram_alg":"%s","zram_algs":"%s","zram_disk_mb":%s,"cap_compact":%s,"cap_memlimit":%s,"cap_writeback":%s,"cap_uclamp":%s,"cap_cpuctl_bg":%s,"bg_ctrl":"%s","cap_psi_mem":%s,"cap_psi_cpu":%s,"cap_psi_io":%s,"cap_gpu":%s,"gpu_backend":"%s","cap_dram":%s,"cap_temp_soc":%s,"cap_temp_batt":%s,"cap_vm_swap":%s,"cap_vm_vfs":%s,"cap_reposo":%s,"net_cc_orig":"%s","net_cc_juegos":"%s"}\n' \
+  "$(limpiar_json "$MODELO")" "$(limpiar_json "$MARCA")" "$(limpiar_json "$SOC")" \
+  "$(limpiar_json "$ANDROID")" "$SDK" "$(limpiar_json "$KERNEL")" \
+  "$RAM_MB" "$RAM_TIER" "$CLASE_HW" "$CPU_CORES" "$CPU_CLUSTERS" "$CPU_MAX_MHZ" \
+  "$(limpiar_json "$CPU_TOPO")" "$(limpiar_json "$CPU_GOV")" \
+  "$SOLO_ZRAM" "$ZRAM_OK" "$(limpiar_json "$ZRAM_ALG")" "$(limpiar_json "$ZRAM_ALGS")" "$ZRAM_DISK_MB" \
+  "$CAP_COMPACT" "$CAP_MEMLIMIT" "$CAP_WRITEBACK" "$CAP_UCLAMP" "$CAP_CPUCTL_BG" "$BG_CTRL" \
+  "$CAP_PSI_MEM" "$CAP_PSI_CPU" "$CAP_PSI_IO" "$CAP_GPU" "$(limpiar_json "$GPU_BACKEND")" \
+  "$CAP_DRAM" "$CAP_TEMP_SOC" "$CAP_TEMP_BATT" "$CAP_VM_SWAP" "$CAP_VM_VFS" "$CAP_REPOSO" \
+  "$(limpiar_json "$NET_CC_ORIG")" "$(limpiar_json "$NET_CC_JUEGOS")" > "$_tmp"
+
+mv -f "$_tmp" "$HW_JSON"
+chmod 0644 "$HW_JSON" 2>/dev/null || true
+firma_actual > "$HW_SIG"
+cat "$HW_JSON"

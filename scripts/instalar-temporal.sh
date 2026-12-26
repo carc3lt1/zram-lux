@@ -158,7 +158,7 @@ printf '%s\n' "$SOC_ACTIVO" > "$DEST/cpu_on.txt"
 printf '%s\n' "$SOC_ACTIVO" > "$DEST/gpu_on.txt"
 printf 'auto\n' > "$DEST/soc_perfil.txt"
 
-chmod 0755 "$DEST/bin/lux" "$DEST/bin/zram-ctl" "$DEST/bin/zram-juegos" "$DEST/bin/zram-reposo" "$DEST/service.sh" "$DEST/uninstall.sh"
+chmod 0755 "$DEST/bin/lux" "$DEST/bin/zram-ctl" "$DEST/bin/zram-juegos" "$DEST/bin/zram-reposo" "$DEST/bin/zram-hw" "$DEST/service.sh" "$DEST/uninstall.sh"
 chmod 0755 "$DEST/bin/"* 2>/dev/null || true
 
 echo "[3/4] Creando atajos en $TMP_BASE..."

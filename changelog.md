@@ -1,5 +1,14 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.6.0
+- **Perfilador universal de hardware (`bin/zram-hw`):** detecta por arranque el SoC, gama/tier de RAM, topología CPU, algoritmo ZRAM y capacidades reales del kernel (`uclamp`, `cpuctl_bg`, `compact`, `PSI`, `GPU`, sensores térmicos, `solo_zram` y `Reposo`), con doble candado en prompt y `zram_ia.wasm` para que la IA nunca intente tocar funciones no soportadas por el dispositivo.
+- **Copiloto IA forense con SQLite nativo y ciclo cerrado (`bin/zram-ia` + `src/zram_ia.lux`):**
+  - Telemetría real de `/sys/block/zram0/mm_stat` (ratio y ahorro real), `/proc/meminfo`, `/proc/pressure/*`, deltas por minuto de `/proc/vmstat` (`pgmajfault`, `pswpin`, `pswpout`, `oom_kill`), batería/corriente, top apps por RAM y estado de Reposo.
+  - Consulta nativa de la Caja Negra `zram_lux.db` desde `zram_ia.wasm` (`pide base_datos`).
+  - Evaluación Antes vs. Después de cada ajuste (`MEJORO` / `EMPEORO` / `NEUTRO`) con auto-rollback seguro ante degradación severa.
+- **Consultor forense en vivo (`bin/zram-ia preguntar`) y WebUI:** panel de hardware detectado, caja de análisis forense y chat de solo lectura con 4 chips rápidos en la pestaña Cronos/IA.
+- **Tolerancia a alta demanda de la API Gemini:** reintentos automáticos en caliente ante `503`/`429`/`5xx`, reintento diferido en WebUI y backoff progresivo (`3 → 6 → 12 → 25 min`) con respaldo Cronos en modo automático.
+
 ## v2.5.1
 - **ZRAM Lux Reposo más efectivo y ligero (`bin/zram-reposo`):**
   - Compatibilidad con **Apps Duales / perfiles secundarios** (`am force-stop --user all` y `am kill --user all`).

@@ -1,5 +1,6 @@
 pide consola
 pide archivos "/data/adb/modules/zram_lux"
+pide base_datos "/data/adb/modules/zram_lux/zram_lux.db"
 pide red "generativelanguage.googleapis.com"
 
 fijo DIR = "/data/adb/modules/zram_lux"
@@ -22,6 +23,94 @@ si longitud(api_key) == 0 {
     } capturar e_m {
     }
 
+    sea pregunta = ""
+    intentar {
+        pregunta = recortar(leer_archivo(DIR + "/ia_pregunta.txt"))
+    } capturar e_pr {
+    }
+
+    // 1. Leer perfil real de hardware y capacidades (ia_hw.json)
+    sea hw = ""
+    intentar {
+        hw = leer_archivo(DIR + "/ia_hw.json")
+    } capturar e_hw {
+    }
+
+    sea hw_modelo = "Android"
+    sea hw_soc = "Generico"
+    sea hw_android = "?"
+    sea hw_kernel = "?"
+    sea hw_ram_tier = "alta"
+    sea hw_clase = "gama_media"
+    sea hw_cpu_topo = "8cores"
+    sea hw_cpu_gov = "schedutil"
+    sea hw_gpu = "none"
+    sea hw_zram_alg = "lz4"
+    sea hw_zram_algs = "lz4"
+    sea hw_zram_disk = 4096
+    sea solo_zram = 0
+    sea zram_ok = 1
+    sea cap_compact = 1
+    sea cap_uclamp = 1
+    sea cap_cpuctl_bg = 1
+    sea cap_psi_mem = 1
+    sea cap_gpu = 0
+    sea cap_temp_soc = 1
+    sea cap_temp_batt = 1
+    sea cap_vm_swap = 1
+    sea cap_vm_vfs = 1
+    sea cap_reposo = 1
+
+    intentar { sea v = json_ruta(hw, "modelo")
+        si longitud(v) > 0 { hw_modelo = v } } capturar h1 {}
+    intentar { sea v = json_ruta(hw, "soc")
+        si longitud(v) > 0 { hw_soc = v } } capturar h2 {}
+    intentar { sea v = json_ruta(hw, "android")
+        si longitud(v) > 0 { hw_android = v } } capturar h3 {}
+    intentar { sea v = json_ruta(hw, "kernel")
+        si longitud(v) > 0 { hw_kernel = v } } capturar h4 {}
+    intentar { sea v = json_ruta(hw, "ram_tier")
+        si longitud(v) > 0 { hw_ram_tier = v } } capturar h5 {}
+    intentar { sea v = json_ruta(hw, "clase_hw")
+        si longitud(v) > 0 { hw_clase = v } } capturar h6 {}
+    intentar { sea v = json_ruta(hw, "cpu_topo")
+        si longitud(v) > 0 { hw_cpu_topo = v } } capturar h7 {}
+    intentar { sea v = json_ruta(hw, "cpu_gov")
+        si longitud(v) > 0 { hw_cpu_gov = v } } capturar h8 {}
+    intentar { sea v = json_ruta(hw, "gpu_backend")
+        si longitud(v) > 0 { hw_gpu = v } } capturar h9 {}
+    intentar { sea v = json_ruta(hw, "zram_alg")
+        si longitud(v) > 0 { hw_zram_alg = v } } capturar h10 {}
+    intentar { sea v = json_ruta(hw, "zram_algs")
+        si longitud(v) > 0 { hw_zram_algs = v } } capturar h10b {}
+    intentar { sea v = json_ruta(hw, "zram_disk_mb")
+        si longitud(v) > 0 { hw_zram_disk = a_entero(v) } } capturar h11 {}
+    intentar { sea v = json_ruta(hw, "solo_zram")
+        si longitud(v) > 0 { solo_zram = a_entero(v) } } capturar h12 {}
+    intentar { sea v = json_ruta(hw, "zram_ok")
+        si longitud(v) > 0 { zram_ok = a_entero(v) } } capturar h13 {}
+    intentar { sea v = json_ruta(hw, "cap_compact")
+        si longitud(v) > 0 { cap_compact = a_entero(v) } } capturar h14 {}
+    intentar { sea v = json_ruta(hw, "cap_uclamp")
+        si longitud(v) > 0 { cap_uclamp = a_entero(v) } } capturar h15 {}
+    intentar { sea v = json_ruta(hw, "cap_cpuctl_bg")
+        si longitud(v) > 0 { cap_cpuctl_bg = a_entero(v) } } capturar h16 {}
+    intentar { sea v = json_ruta(hw, "cap_psi_mem")
+        si longitud(v) > 0 { cap_psi_mem = a_entero(v) } } capturar h17 {}
+    intentar { sea v = json_ruta(hw, "cap_gpu")
+        si longitud(v) > 0 { cap_gpu = a_entero(v) } } capturar h18 {}
+    intentar { sea v = json_ruta(hw, "cap_temp_soc")
+        si longitud(v) > 0 { cap_temp_soc = a_entero(v) } } capturar h19 {}
+    intentar { sea v = json_ruta(hw, "cap_temp_batt")
+        si longitud(v) > 0 { cap_temp_batt = a_entero(v) } } capturar h20 {}
+    intentar { sea v = json_ruta(hw, "cap_vm_swap")
+        si longitud(v) > 0 { cap_vm_swap = a_entero(v) } } capturar h21 {}
+    intentar { sea v = json_ruta(hw, "cap_vm_vfs")
+        si longitud(v) > 0 { cap_vm_vfs = a_entero(v) } } capturar h22 {}
+    intentar { sea v = json_ruta(hw, "cap_reposo")
+        si longitud(v) > 0 { cap_reposo = a_entero(v) } } capturar h23 {}
+
+    // 2. Leer telemetria forense en vivo (ia_ctx.json)
     sea ctx = ""
     intentar {
         ctx = leer_archivo(DIR + "/ia_ctx.json")
@@ -55,6 +144,27 @@ si longitud(api_key) == 0 {
     sea ult_nota = 85
     sea pct_n1 = 0
     sea pct_n2 = 0
+
+    sea z_orig_mb = 0
+    sea z_compr_mb = 0
+    sea z_saved_mb = 0
+    sea z_ratio_x100 = 100
+    sea z_huge_mb = 0
+    sea mem_avail_mb = 0
+    sea mem_dirty_mb = 0
+    sea psi_cpu = "na"
+    sea psi_io = "na"
+    sea vm_delta_ok = 0
+    sea swpin_pm = 0
+    sea swpout_pm = 0
+    sea maj_pm = 0
+    sea oom_delta = 0
+    sea bat_pct = 50
+    sea bat_st = "Discharging"
+    sea bat_ma = 0
+    sea top_apps = "sin datos"
+    sea rep_txt = "desactivado"
+    sea exp_txt = "sin experimento previo"
 
     intentar { sea v = json_ruta(ctx, "ram_mb")
         si longitud(v) > 0 { ram_mb = a_entero(v) } } capturar e1 {}
@@ -109,9 +219,79 @@ si longitud(api_key) == 0 {
     intentar { sea v = json_ruta(ctx, "pct_n2")
         si longitud(v) > 0 { pct_n2 = a_entero(v) } } capturar e26 {}
 
+    intentar { sea v = json_ruta(ctx, "z_orig_mb")
+        si longitud(v) > 0 { z_orig_mb = a_entero(v) } } capturar f1 {}
+    intentar { sea v = json_ruta(ctx, "z_compr_mb")
+        si longitud(v) > 0 { z_compr_mb = a_entero(v) } } capturar f2 {}
+    intentar { sea v = json_ruta(ctx, "z_saved_mb")
+        si longitud(v) > 0 { z_saved_mb = a_entero(v) } } capturar f3 {}
+    intentar { sea v = json_ruta(ctx, "z_ratio_x100")
+        si longitud(v) > 0 { z_ratio_x100 = a_entero(v) } } capturar f4 {}
+    intentar { sea v = json_ruta(ctx, "z_huge_mb")
+        si longitud(v) > 0 { z_huge_mb = a_entero(v) } } capturar f5 {}
+    intentar { sea v = json_ruta(ctx, "mem_avail_mb")
+        si longitud(v) > 0 { mem_avail_mb = a_entero(v) } } capturar f6 {}
+    intentar { sea v = json_ruta(ctx, "mem_dirty_mb")
+        si longitud(v) > 0 { mem_dirty_mb = a_entero(v) } } capturar f7 {}
+    intentar { sea v = json_ruta(ctx, "psi_cpu")
+        si longitud(v) > 0 { psi_cpu = v } } capturar f8 {}
+    intentar { sea v = json_ruta(ctx, "psi_io")
+        si longitud(v) > 0 { psi_io = v } } capturar f9 {}
+    intentar { sea v = json_ruta(ctx, "vm_delta_ok")
+        si longitud(v) > 0 { vm_delta_ok = a_entero(v) } } capturar f10 {}
+    intentar { sea v = json_ruta(ctx, "swpin_pm")
+        si longitud(v) > 0 { swpin_pm = a_entero(v) } } capturar f11 {}
+    intentar { sea v = json_ruta(ctx, "swpout_pm")
+        si longitud(v) > 0 { swpout_pm = a_entero(v) } } capturar f12 {}
+    intentar { sea v = json_ruta(ctx, "maj_pm")
+        si longitud(v) > 0 { maj_pm = a_entero(v) } } capturar f13 {}
+    intentar { sea v = json_ruta(ctx, "oom_delta")
+        si longitud(v) > 0 { oom_delta = a_entero(v) } } capturar f14 {}
+    intentar { sea v = json_ruta(ctx, "bat_pct")
+        si longitud(v) > 0 { bat_pct = a_entero(v) } } capturar f15 {}
+    intentar { sea v = json_ruta(ctx, "bat_st")
+        si longitud(v) > 0 { bat_st = v } } capturar f16 {}
+    intentar { sea v = json_ruta(ctx, "bat_ma")
+        si longitud(v) > 0 { bat_ma = a_entero(v) } } capturar f17 {}
+    intentar { sea v = json_ruta(ctx, "top_apps")
+        si longitud(v) > 0 { top_apps = v } } capturar f18 {}
+    intentar { sea v = json_ruta(ctx, "rep_txt")
+        si longitud(v) > 0 { rep_txt = v } } capturar f19 {}
+    intentar { sea v = json_ruta(ctx, "exp_txt")
+        si longitud(v) > 0 { exp_txt = v } } capturar f20 {}
+
     si ram_mb <= 0 { ram_mb = 8192 }
     si live_lim <= 0 { live_lim = 3072 }
     si ult_pend < 0 { ult_pend = 0 }
+
+    // 3. Consultar Caja Negra SQLite nativamente desde WASM (ultimas 8 partidas)
+    sea db_txt = "sin historial SQLite"
+    intentar {
+        sea db_id = db_abrir(DIR + "/zram_lux.db")
+        sea agg = db_consultar_uno(db_id, "SELECT COUNT(*) AS n, COALESCE(CAST(ROUND(AVG(pico_bat_d)) AS INTEGER), 0) AS avg_bat, COALESCE(MAX(pico_bat_d), 0) AS max_bat, COALESCE(MAX(pico_soc_d), 0) AS max_soc, COALESCE(CAST(ROUND(AVG(nota)) AS INTEGER), 0) AS avg_nota, COALESCE(SUM(s_n1), 0) AS tot_n1, COALESCE(SUM(s_n2), 0) AS tot_n2, COALESCE(SUM(dur_s), 0) AS tot_dur, COALESCE(CAST(ROUND(AVG(zram_ahorro_mb)) AS INTEGER), 0) AS avg_ahorro FROM (SELECT pico_bat_d, pico_soc_d, nota, s_n1, s_n2, dur_s, zram_ahorro_mb FROM sesiones_juego ORDER BY id DESC LIMIT 8)", [])
+        sea n_ses = a_entero(agg["n"])
+        si n_ses > 0 {
+            sea ab = a_entero(agg["avg_bat"])
+            sea mb = a_entero(agg["max_bat"])
+            sea ms = a_entero(agg["max_soc"])
+            sea an = a_entero(agg["avg_nota"])
+            sea ah = a_entero(agg["avg_ahorro"])
+            sea td = a_entero(agg["tot_dur"])
+            sea tn2 = a_entero(agg["tot_n2"])
+            sea n2p = 0
+            si td > 0 { n2p = (tn2 * 100) / td }
+            sea ult3 = ""
+            intentar {
+                sea u3 = db_consultar_uno(db_id, "SELECT COALESCE(GROUP_CONCAT(res, '; '), '') AS ult3 FROM (SELECT '#' || id || ' ' || REPLACE(REPLACE(COALESCE(NULLIF(juego_pkg,''),'juego'),'\"',''),'\\','') || ' ' || dur_s || 's b' || (pico_bat_d/10) || 'C s' || (pico_soc_d/10) || 'C nota' || nota AS res FROM sesiones_juego ORDER BY id DESC LIMIT 3)", [])
+                ult3 = u3["ult3"]
+            } capturar e_u3 {}
+            db_txt = a_texto(n_ses) + " sesiones: bat_prom=" + a_texto(ab / 10) + "." + a_texto(ab - ((ab / 10) * 10)) + "C, bat_max=" + a_texto(mb / 10) + "." + a_texto(mb - ((mb / 10) * 10)) + "C, soc_max=" + a_texto(ms / 10) + "C, nota_prom=" + a_texto(an) + "/100, N2_prom=" + a_texto(n2p) + "%, ahorro_zram_prom=" + a_texto(ah) + "MiB"
+            si longitud(ult3) > 0 {
+                db_txt = db_txt + " | Recientes: " + ult3
+            }
+        }
+    } capturar e_db {
+    }
 
     sea lb_e = live_bat / 10
     sea lb_d = live_bat - (lb_e * 10)
@@ -119,26 +299,17 @@ si longitud(api_key) == 0 {
     sea ls_e = live_soc / 10
     sea ls_d = live_soc - (ls_e * 10)
     si ls_d < 0 { ls_d = 0 }
-    sea ub_e = ult_bat / 10
-    sea ub_d = ult_bat - (ub_e * 10)
-    si ub_d < 0 { ub_d = 0 }
-    sea us_e = ult_soc / 10
-    sea us_d = ult_soc - (us_e * 10)
-    si us_d < 0 { us_d = 0 }
     sea cp_e = cur_prev / 10
     sea cp_d = cur_prev - (cp_e * 10)
     si cp_d < 0 { cp_d = 0 }
+    sea zr_e = z_ratio_x100 / 100
+    sea zr_d = (z_ratio_x100 - (zr_e * 100)) / 10
+    si zr_d < 0 { zr_d = 0 }
 
     sea lbat_txt = a_texto(lb_e) + "." + a_texto(lb_d) + "C"
     sea lsoc_txt = a_texto(ls_e) + "." + a_texto(ls_d) + "C"
-    sea ubat_txt = a_texto(ub_e) + "." + a_texto(ub_d) + "C"
-    sea usoc_txt = a_texto(us_e) + "." + a_texto(us_d) + "C"
     sea cprev_txt = a_texto(cp_e) + "." + a_texto(cp_d) + "C"
-
-    sea hist_txt = "sin partidas previas"
-    si ult_id > 0 {
-        hist_txt = "Partida #" + a_texto(ult_id) + " (" + a_texto(ult_dur) + "s): bat=" + ubat_txt + ", SoC=" + usoc_txt + ", N1=" + a_texto(pct_n1) + "%, N2=" + a_texto(pct_n2) + "%, nota=" + a_texto(ult_nota) + "/100"
-    }
+    sea zratio_txt = a_texto(zr_e) + "." + a_texto(zr_d) + "x"
 
     sea mem_txt = "sin historial previo"
     intentar {
@@ -149,127 +320,176 @@ si longitud(api_key) == 0 {
     } capturar e_mem {
     }
 
+    sea vm_txt = "primera lectura sin delta aun"
+    si vm_delta_ok == 1 {
+        vm_txt = "majfault=" + a_texto(maj_pm) + "/min, pswpin=" + a_texto(swpin_pm) + "/min, pswpout=" + a_texto(swpout_pm) + "/min, oom_kill=" + a_texto(oom_delta)
+    }
+
+    sea caps_txt = "solo_zram=" + a_texto(solo_zram) + ", zram=" + a_texto(zram_ok) + ", compact=" + a_texto(cap_compact) + ", uclamp=" + a_texto(cap_uclamp) + ", cpuctl_bg=" + a_texto(cap_cpuctl_bg) + ", psi_mem=" + a_texto(cap_psi_mem) + ", gpu=" + a_texto(cap_gpu) + "(" + hw_gpu + "), temp_soc=" + a_texto(cap_temp_soc) + ", temp_bat=" + a_texto(cap_temp_batt) + ", vm_swap=" + a_texto(cap_vm_swap) + ", vm_vfs=" + a_texto(cap_vm_vfs) + ", reposo=" + a_texto(cap_reposo)
+
+    sea base_ctx = "HARDWARE REAL: modelo=" + hw_modelo + ", SoC=" + hw_soc + ", Android=" + hw_android + ", kernel=" + hw_kernel + ", RAM=" + a_texto(ram_mb) + "MiB (tier=" + hw_ram_tier + ", clase=" + hw_clase + "), CPU=" + hw_cpu_topo + "MHz (gov=" + hw_cpu_gov + "), ZRAM_alg=" + hw_zram_alg + " (disponibles: " + hw_zram_algs + "), ZRAM_disk=" + a_texto(hw_zram_disk) + "MiB. "
+    base_ctx = base_ctx + "CAPACIDADES REALES (0=NO SOPORTADO): " + caps_txt + ". "
+    base_ctx = base_ctx + "TELEMETRIA EN VIVO: modo=" + live_modo + ", bat=" + lbat_txt + " (" + a_texto(bat_pct) + "% " + bat_st + " " + a_texto(bat_ma) + "mA), SoC=" + lsoc_txt + ", CPU=" + a_texto(live_cpu) + "%, MemAvail=" + a_texto(mem_avail_mb) + "MiB, Dirty=" + a_texto(mem_dirty_mb) + "MiB, ZRAM_uso=" + a_texto(live_mem) + "/" + a_texto(live_lim) + "MiB (orig=" + a_texto(z_orig_mb) + "MiB compr=" + a_texto(z_compr_mb) + "MiB ahorro=" + a_texto(z_saved_mb) + "MiB ratio=" + zratio_txt + " huge=" + a_texto(live_huge) + " pags/" + a_texto(z_huge_mb) + "MiB), PSI(mem/cpu/io)=" + live_psi + "/" + psi_cpu + "/" + psi_io + ", VMSTAT(" + vm_txt + "). "
+    base_ctx = base_ctx + "TOP APPS RAM: " + top_apps + ". REPOSO: " + rep_txt + ". "
+    base_ctx = base_ctx + "PERILLAS ACTUALES: bg_diario=" + a_texto(cur_bg) + "%, VM=" + a_texto(cur_sw) + "/" + a_texto(cur_vf) + ", zram_idx=" + a_texto(cur_zidx) + ", juegos(uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%). "
+    base_ctx = base_ctx + "CAJA NEGRA SQLITE: " + db_txt + ". "
+    base_ctx = base_ctx + "EXPERIMENTO PREVIO: " + exp_txt + ". "
+    base_ctx = base_ctx + "MEMORIA RECIENTE: " + mem_txt + ". "
+
     sea url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent"
-
-    sea prompt = "Motor de ajuste real de kernel Android ZRAM Lux. ESTADO EN VIVO AHORA: modo=" + live_modo + ", RAM=" + a_texto(ram_mb) + "MiB, bat=" + lbat_txt + ", SoC=" + lsoc_txt + ", CPU=" + a_texto(live_cpu) + "%, ZRAM=" + a_texto(live_mem) + "/" + a_texto(live_lim) + "MiB, huge=" + a_texto(live_huge) + ", PSI=" + live_psi + ", bg_diario=" + a_texto(cur_bg) + "%, VM=" + a_texto(cur_sw) + "/" + a_texto(cur_vf) + ", zram_idx=" + a_texto(cur_zidx) + ". HISTORIAL JUEGOS: " + hist_txt + ". Perfil juegos actual: uclamp=" + a_texto(cur_ucl) + "%, prev_bat=" + cprev_txt + ", techo_rep=" + a_texto(cur_rep) + "%. MEMORIA ULTIMAS ACCIONES (max 12, tenla en cuenta para recordar lo que ajustaste y evitar oscilar): " + mem_txt + ". Reglas reales: 1) En modo reposo (pantalla apagada) prioriza minimo drenaje (bg_diario 25..35%, compactar=1 solo si huge>=20000 o ZRAM>=60%, no toques perfil juegos). En modo diario enfocate en eficiencia real: con RAM>=10240MiB y PSI baja, bajar vm_swap a 60..75 y bg_diario a 30..40% reduce calor/drenaje sin lag; usa compactar=1 solo si huge>=15000 o ZRAM>=50%; si RAM>=10240 no uses zram_idx 2. 2) Escala termica Android: bat<38C fria, 38..41.5C normal, >=42.2C caliente; SoC<78C normal en juego, >=86C caliente. 3) Solo cambia parametros de juegos si la ultima partida tuvo calor (nota<70 o N2>=5%) o si estuvo muy fresca (nota>=85 y N1==0% y N2==0%). Si un parametro ya esta bien, dejalo igual. Responde SOLO JSON plano: razon (es, <=68 chars, motivo concreto sin inventar alertas), bg_diario(20..50), vm_swap(40..130), vm_vfs(40..100), compactar(0 o 1), uclamp_min(20..35), prev_bat_d(380..405), techo_rep(75..90), zram_idx(0..2)."
-
-    sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":200,\"responseMimeType\":\"application/json\"}}"
-
     sea cabeceras = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key
     }
 
-    sea resp = http_peticion("POST", url, cabeceras, cuerpo, 15000)
+    si longitud(pregunta) > 0 {
+        sea prompt_q = "Eres el analista forense real del modulo Android ZRAM Lux. Responde la consulta del usuario usando EXCLUSIVAMENTE los datos reales de este dispositivo. PROHIBIDO inventar cifras o funciones no soportadas (si una capacidad es 0, dilo claramente). " + base_ctx + "PREGUNTA DEL USUARIO: " + pregunta + ". Responde SOLO JSON plano (sin saltos de linea ni caracter |): respuesta (es, <=420 chars, directa, tecnica, citando los datos y paquetes reales relevantes)."
+        sea cuerpo_q = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt_q + "\"}]}],\"generationConfig\":{\"temperature\":0.25,\"maxOutputTokens\":480,\"responseMimeType\":\"application/json\"}}"
+        sea resp_q = http_peticion("POST", url, cabeceras, cuerpo_q, 25000)
 
-    si resp["estado"] != "200" {
-        sea err_msg = ""
-        intentar {
-            err_msg = json_ruta(resp["cuerpo"], "error.message")
-        } capturar e_em {}
-        si longitud(err_msg) == 0 {
-            err_msg = resp["error"]
-        }
-        si longitud(err_msg) == 0 {
-            err_msg = "Fallo HTTP " + resp["estado"]
-        }
-        muestra "ERR|http_" + resp["estado"] + "|" + err_msg
-    } sino {
-        sea bruto = resp["cuerpo"]
-        sea texto_ia = json_ruta(bruto, "candidates.0.content.parts.0.text")
-        si longitud(texto_ia) == 0 {
-            texto_ia = json_ruta(bruto, "candidates[0].content.parts[0].text")
-        }
-
-        si longitud(texto_ia) == 0 {
-            muestra "ERR|respuesta_vacia|Gemini no devolvio contenido util"
+        si resp_q["estado"] != "200" {
+            sea err_q = ""
+            intentar { err_q = json_ruta(resp_q["cuerpo"], "error.message") } capturar eq1 {}
+            si longitud(err_q) == 0 { err_q = resp_q["error"] }
+            si longitud(err_q) == 0 { err_q = "Fallo HTTP " + resp_q["estado"] }
+            muestra "ERR|http_" + resp_q["estado"] + "|" + err_q
         } sino {
-            sea razon = "Ajuste evaluado por Gemini"
-            sea bg = cur_bg
-            sea vsw = cur_sw
-            sea vvf = cur_vf
-            sea comp = 0
-            sea ucl = cur_ucl
-            sea prev = cur_prev
-            sea rep = cur_rep
-            sea zidx = cur_zidx
+            sea bruto_q = resp_q["cuerpo"]
+            sea txt_q = json_ruta(bruto_q, "candidates.0.content.parts.0.text")
+            si longitud(txt_q) == 0 {
+                txt_q = json_ruta(bruto_q, "candidates[0].content.parts[0].text")
+            }
+            si longitud(txt_q) == 0 {
+                muestra "ERR|respuesta_vacia|Gemini no devolvio contenido util"
+            } sino {
+                sea ans = ""
+                intentar { ans = recortar(json_ruta(txt_q, "respuesta")) } capturar eq2 {}
+                si longitud(ans) == 0 { ans = recortar(txt_q) }
+                muestra "ASK|" + modelo + "|" + ans
+            }
+        }
+    } sino {
+        sea prompt = "Eres el analista forense real de kernel Android ZRAM Lux. PROHIBIDO inventar metricas o tocar capacidades en 0. " + base_ctx
+        prompt = prompt + "REGLAS UNIVERSALES: 1) Adapta VM y ZRAM al ram_tier real y zram_alg: en tier baja (<=4GB) prioriza evitar OOM (vm_swap 90..130, zram_idx>=1); en media (6GB) balanceado (75..110); en alta/ultra (>=8GB) si MemAvail>=2500MiB y majfault<150/min y PSI<0.5, bajar vm_swap a 55..80 y bg_diario a 30..40% reduce calor/CPU sin lag. Si zram_alg es zstd cuesta mas CPU que lz4, evita compactar salvo huge_mb>=120. 2) Si hay thrashing real (majfault>=250/min o PSI_mem>=2.0 o oom_kill>0) prioriza aliviar RAM (subir vm_swap o compactar si huge_mb>=80). 3) Si solo_zram=1 o cap_uclamp=0 o cap_cpuctl_bg=0, DEJA SIN CAMBIOS esas perillas. Si el experimento previo EMPEORO, revierte o evita repetir esa direccion. 4) Solo ajusta juegos si la Caja Negra tiene sesiones con calor real (nota<72 o N2>=5% o bat_max>=42C) o muy frescas (nota>=85 y N2==0%). Si todo esta sano, conserva los valores actuales sin cambiar por cambiar. "
+        prompt = prompt + "RESPONDE SOLO JSON PLANO (sin caracter | ni saltos de linea): razon (es, <=95 chars, cita el dato real clave), analisis (es, <=260 chars, diagnostico tecnico real citando ratio ZRAM, MemAvail, majfault/PSI, top apps o SQLite), tip_reposo (es, <=95 chars, consejo concreto para Reposo o vacio si no aplica), bg_diario(20..50), vm_swap(40..130), vm_vfs(40..100), compactar(0 o 1), uclamp_min(20..35), prev_bat_d(380..405), techo_rep(75..90), zram_idx(0..2)."
 
-            intentar {
-                sea r_raw = recortar(json_ruta(texto_ia, "razon"))
-                si longitud(r_raw) > 0 { razon = r_raw }
-            } capturar e_rz {}
-            intentar {
-                sea v = json_ruta(texto_ia, "bg_diario")
-                si longitud(v) > 0 { bg = a_entero(v) }
-            } capturar e_bg {}
-            intentar {
-                sea v = json_ruta(texto_ia, "vm_swap")
-                si longitud(v) > 0 { vsw = a_entero(v) }
-            } capturar e_sw {}
-            intentar {
-                sea v = json_ruta(texto_ia, "vm_vfs")
-                si longitud(v) > 0 { vvf = a_entero(v) }
-            } capturar e_vf {}
-            intentar {
-                sea v = json_ruta(texto_ia, "compactar")
-                si longitud(v) > 0 { comp = a_entero(v) }
-            } capturar e_cp {}
-            intentar {
-                sea v = json_ruta(texto_ia, "uclamp_min")
-                si longitud(v) > 0 { ucl = a_entero(v) }
-            } capturar e_u {}
-            intentar {
-                sea v = json_ruta(texto_ia, "prev_bat_d")
-                si longitud(v) > 0 { prev = a_entero(v) }
-            } capturar e_p {}
-            intentar {
-                sea v = json_ruta(texto_ia, "techo_rep")
-                si longitud(v) > 0 { rep = a_entero(v) }
-            } capturar e_r {}
-            intentar {
-                sea v = json_ruta(texto_ia, "zram_idx")
-                si longitud(v) > 0 { zidx = a_entero(v) }
-            } capturar e_z {}
+        sea cuerpo = "{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}],\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":520,\"responseMimeType\":\"application/json\"}}"
 
-            // Limites duros en WASM sobre todas las perillas del kernel
-            si bg < 20 { bg = 20 }
-            si bg > 50 { bg = 50 }
-            si vsw < 40 { vsw = 40 }
-            si vsw > 130 { vsw = 130 }
-            si vvf < 40 { vvf = 40 }
-            si vvf > 100 { vvf = 100 }
-            si comp != 1 { comp = 0 }
-            si comp == 1 && live_huge < 12000 && (live_mem * 2) < live_lim {
-                comp = 0
+        sea resp = http_peticion("POST", url, cabeceras, cuerpo, 25000)
+
+        si resp["estado"] != "200" {
+            sea err_msg = ""
+            intentar {
+                err_msg = json_ruta(resp["cuerpo"], "error.message")
+            } capturar e_em {}
+            si longitud(err_msg) == 0 {
+                err_msg = resp["error"]
+            }
+            si longitud(err_msg) == 0 {
+                err_msg = "Fallo HTTP " + resp["estado"]
+            }
+            muestra "ERR|http_" + resp["estado"] + "|" + err_msg
+        } sino {
+            sea bruto = resp["cuerpo"]
+            sea texto_ia = json_ruta(bruto, "candidates.0.content.parts.0.text")
+            si longitud(texto_ia) == 0 {
+                texto_ia = json_ruta(bruto, "candidates[0].content.parts[0].text")
             }
 
-            si ucl < 20 { ucl = 20 }
-            si ucl > 35 { ucl = 35 }
-            si prev < 380 { prev = 380 }
-            si prev > 405 { prev = 405 }
-            si rep < 75 { rep = 75 }
-            si rep > 90 { rep = 90 }
-            si zidx < 0 || zidx > 2 { zidx = 1 }
-            si ram_mb >= 10240 && zidx > 1 { zidx = 1 }
-            si ram_mb <= 6144 && zidx < 1 { zidx = 1 }
+            si longitud(texto_ia) == 0 {
+                muestra "ERR|respuesta_vacia|Gemini no devolvio contenido util"
+            } sino {
+                sea razon = "Evaluado con telemetria real"
+                sea analisis = ""
+                sea tip_rep = ""
+                sea bg = cur_bg
+                sea vsw = cur_sw
+                sea vvf = cur_vf
+                sea comp = 0
+                sea ucl = cur_ucl
+                sea prev = cur_prev
+                sea rep = cur_rep
+                sea zidx = cur_zidx
 
-            // Candado de enfriamiento solo si hubo estres termico real en la ultima partida
-            si ult_id > 0 && (ult_nota < 65 || ult_soc >= 860 || ult_bat >= 425 || pct_n2 >= 10) {
-                si ucl > 25 { ucl = 25 }
-                si prev > 390 { prev = 390 }
-                si rep > 80 { rep = 80 }
+                intentar { sea r_raw = recortar(json_ruta(texto_ia, "razon"))
+                    si longitud(r_raw) > 0 { razon = r_raw } } capturar e_rz {}
+                intentar { sea a_raw = recortar(json_ruta(texto_ia, "analisis"))
+                    si longitud(a_raw) > 0 { analisis = a_raw } } capturar e_an {}
+                intentar { sea t_raw = recortar(json_ruta(texto_ia, "tip_reposo"))
+                    si longitud(t_raw) > 0 { tip_rep = t_raw } } capturar e_tr {}
+                intentar { sea v = json_ruta(texto_ia, "bg_diario")
+                    si longitud(v) > 0 { bg = a_entero(v) } } capturar e_bg {}
+                intentar { sea v = json_ruta(texto_ia, "vm_swap")
+                    si longitud(v) > 0 { vsw = a_entero(v) } } capturar e_sw {}
+                intentar { sea v = json_ruta(texto_ia, "vm_vfs")
+                    si longitud(v) > 0 { vvf = a_entero(v) } } capturar e_vf {}
+                intentar { sea v = json_ruta(texto_ia, "compactar")
+                    si longitud(v) > 0 { comp = a_entero(v) } } capturar e_cp {}
+                intentar { sea v = json_ruta(texto_ia, "uclamp_min")
+                    si longitud(v) > 0 { ucl = a_entero(v) } } capturar e_u {}
+                intentar { sea v = json_ruta(texto_ia, "prev_bat_d")
+                    si longitud(v) > 0 { prev = a_entero(v) } } capturar e_p {}
+                intentar { sea v = json_ruta(texto_ia, "techo_rep")
+                    si longitud(v) > 0 { rep = a_entero(v) } } capturar e_r {}
+                intentar { sea v = json_ruta(texto_ia, "zram_idx")
+                    si longitud(v) > 0 { zidx = a_entero(v) } } capturar e_z {}
+
+                // CANDADOS DUROS EN WASM BASADOS EN HARDWARE REAL DEL EQUIPO
+                si bg < 20 { bg = 20 }
+                si bg > 50 { bg = 50 }
+                si vsw < 40 { vsw = 40 }
+                si vsw > 130 { vsw = 130 }
+                si vvf < 40 { vvf = 40 }
+                si vvf > 100 { vvf = 100 }
+                si comp != 1 { comp = 0 }
+                si comp == 1 && live_huge < 12000 && z_huge_mb < 64 && (live_mem * 2) < live_lim {
+                    comp = 0
+                }
+
+                si ucl < 20 { ucl = 20 }
+                si ucl > 35 { ucl = 35 }
+                si prev < 380 { prev = 380 }
+                si prev > 405 { prev = 405 }
+                si rep < 75 { rep = 75 }
+                si rep > 90 { rep = 90 }
+                si zidx < 0 || zidx > 2 { zidx = 1 }
+
+                si ram_mb <= 4200 {
+                    si vsw < 80 { vsw = 80 }
+                    si zidx < 1 { zidx = 1 }
+                }
+                si ram_mb <= 6500 && zidx < 1 { zidx = 1 }
+                si ram_mb >= 10500 && zidx > 1 { zidx = 1 }
+
+                si zram_ok == 0 || cap_compact == 0 { comp = 0 }
+                si cap_vm_swap == 0 { vsw = cur_sw }
+                si cap_vm_vfs == 0 { vvf = cur_vf }
+                si cap_cpuctl_bg == 0 || solo_zram == 1 { bg = cur_bg }
+                si cap_uclamp == 0 || solo_zram == 1 { ucl = cur_ucl }
+                si solo_zram == 1 {
+                    prev = cur_prev
+                    rep = cur_rep
+                }
+
+                si solo_zram == 0 && ult_id > 0 && (cap_temp_batt == 1 || cap_temp_soc == 1) {
+                    si ult_nota < 65 || (cap_temp_soc == 1 && ult_soc >= 860) || (cap_temp_batt == 1 && ult_bat >= 425) || pct_n2 >= 10 {
+                        si ucl > 25 { ucl = 25 }
+                        si prev > 390 { prev = 390 }
+                        si rep > 80 { rep = 80 }
+                    }
+                }
+
+                sea u_idx = (ucl - 20) / 5
+                sea p_idx = (prev - 385) / 5
+                si p_idx < 0 { p_idx = 0 }
+                si p_idx > 3 { p_idx = 3 }
+                sea r_idx = (rep - 75) / 5
+                si r_idx < 0 { r_idx = 0 }
+                si r_idx > 3 { r_idx = 3 }
+                sea calor_proj = ult_bat + (ult_pend / 2) + (u_idx * 4) + (r_idx * 3) + (p_idx * 5) - 8
+
+                muestra "OK|" + a_texto(ucl) + "|" + a_texto(prev) + "|" + a_texto(rep) + "|" + a_texto(zidx) + "|" + a_texto(calor_proj) + "|" + a_texto(bg) + "|" + a_texto(vsw) + "|" + a_texto(vvf) + "|" + a_texto(comp) + "|" + modelo + "|" + razon + "|" + analisis + "|" + tip_rep
             }
-
-            sea u_idx = (ucl - 20) / 5
-            sea p_idx = (prev - 385) / 5
-            si p_idx < 0 { p_idx = 0 }
-            si p_idx > 3 { p_idx = 3 }
-            sea r_idx = (rep - 75) / 5
-            si r_idx < 0 { r_idx = 0 }
-            si r_idx > 3 { r_idx = 3 }
-            sea calor_proj = ult_bat + (ult_pend / 2) + (u_idx * 4) + (r_idx * 3) + (p_idx * 5) - 8
-
-            muestra "OK|" + a_texto(ucl) + "|" + a_texto(prev) + "|" + a_texto(rep) + "|" + a_texto(zidx) + "|" + a_texto(calor_proj) + "|" + a_texto(bg) + "|" + a_texto(vsw) + "|" + a_texto(vvf) + "|" + a_texto(comp) + "|" + modelo + "|" + razon
         }
     }
 }

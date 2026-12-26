@@ -1,7 +1,7 @@
 #!/system/bin/sh
 
 _ZDIR="${0%/*}"
-chmod 0755 "$_ZDIR/bin/lux" "$_ZDIR/bin/zram-ctl" "$_ZDIR/bin/zram-cronos" "$_ZDIR/bin/zram-ia" 2>/dev/null
+chmod 0755 "$_ZDIR/bin/lux" "$_ZDIR/bin/zram-ctl" "$_ZDIR/bin/zram-cronos" "$_ZDIR/bin/zram-ia" "$_ZDIR/bin/zram-hw" 2>/dev/null
 chmod 0644 "$_ZDIR/webroot/index.html" 2>/dev/null
 export PATH=/system/bin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH
 
@@ -805,6 +805,7 @@ iniciar_vigilante_reposo() {
     read -r oldp < "$wp"
     [ -n "$oldp" ] && kill "$oldp" 2>/dev/null
   fi
+  [ -f "$MOD/bin/zram-hw" ] && sh "$MOD/bin/zram-hw" refrescar >/dev/null 2>&1 &
   [ -f "$MOD/bin/zram-reposo" ] || return 0
   sh "$MOD/bin/zram-reposo" vigilar </dev/null >/dev/null 2>&1 &
   echo "$!" > "$wp"

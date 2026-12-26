@@ -46,3 +46,10 @@ reposo_ultimo.txt
 reposo_estado.json
 reposo_watcher.pid
 reposo_apps.json
+ia_hw.json
+ia_analisis.txt
+.ia_hw_sig
+.ia_vmstat_prev
+.ia_exp.txt
+ia_pregunta.txt
+.ia_reintento

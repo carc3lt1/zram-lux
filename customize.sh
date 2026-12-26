@@ -143,7 +143,7 @@ if [ "$MODO_ROOT" = "temporal" ]; then
     rm -f "$ACTIVO/bin/lux" "$ACTIVO/zram_gobernador.wasm" "$ACTIVO/zram_cli.wasm"
     cp -af "$MODPATH/." "$ACTIVO/"
     chmod 0755 "$ACTIVO/bin/lux" "$ACTIVO/bin/zram-ctl" "$ACTIVO/bin/zram-juegos" "$ACTIVO/service.sh" "$ACTIVO/uninstall.sh" 2>/dev/null
-chmod 0755 "$MODPATH/bin/zram-cronos" "$MODPATH/bin/zram-ia" "$MODPATH/bin/zram-juegos" 2>/dev/null
+chmod 0755 "$MODPATH/bin/zram-cronos" "$MODPATH/bin/zram-ia" "$MODPATH/bin/zram-hw" "$MODPATH/bin/zram-juegos" 2>/dev/null
   fi
 
   cat << 'TMPEOF' > /data/local/tmp/zram-lux-activar.sh
@@ -162,7 +162,7 @@ else
 fi
 
 # Hotfix v2.0.1: permisos ejecutables + preservar Caja Negra SQLite en OTA
-for b in lux zram-ctl zram-cronos zram-ia; do
+for b in lux zram-ctl zram-cronos zram-ia zram-hw; do
   if [ -f "$MODPATH/bin/$b" ]; then
     set_perm "$MODPATH/bin/$b" 0 0 0755 2>/dev/null || chmod 0755 "$MODPATH/bin/$b"
   fi

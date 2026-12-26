@@ -13,7 +13,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 </p>
 <p align="center"><sub><b>ZRAM</b> · <b>CPU / GPU</b> · <b>Cronos y Copiloto IA</b></sub></p>
 
-## Qué incluye (`v2.5.1`)
+## Qué incluye (`v2.6.0`)
 
 1. **Cerebro Optimizador Lux Cronos (WASM puro):**
    - Motor de optimización por restricciones (`bin/zram-cronos`) que corre en aislamiento total (`pide cronos`, sin disco ni red).
@@ -63,7 +63,7 @@ Coordina en un solo demonio offline gestión adaptativa de **ZRAM (`LZ4 + ZSTD`)
 
 ### Desde gestor de módulos (KernelSU / KernelSU-Next / APatch / Magisk)
 
-1. Descarga `zram-lux-v2.5.1-arm64.zip` desde **Releases** (o actualiza directo por OTA desde `v1.2.0+`).
+1. Descarga `zram-lux-v2.6.0-arm64.zip` desde **Releases** (o actualiza directo por OTA desde `v1.2.0+`).
 2. Instálalo desde tu gestor de root y responde los dos pasos con volumen (15 s por paso):
    - **`[1/2]` Tipo de root:** **Volumen +** *(por defecto)* para **Root nativo** · **Volumen −** para **Root temporal** (en caliente sin reiniciar + lanzador `/data/local/tmp/zram-lux-activar.sh`).
    - **`[2/2]` Módulos CPU / GPU:** **Volumen +** *(por defecto)* para activar **CPU + GPU + Memoria + Red** en modo **Auto** · **Volumen −** para iniciar **solo ZRAM**.
@@ -75,7 +75,7 @@ Descarga el `.zip` y `instalar-temporal.sh` desde **Releases** y ejecuta:
 
 ```sh
 # Instalar con ZRAM + CPU + GPU + Memoria + Red + Cronos (o agrega --solo-zram)
-su -c 'sh /sdcard/Download/instalar-temporal.sh /sdcard/Download/zram-lux-v2.5.1-arm64.zip'
+su -c 'sh /sdcard/Download/instalar-temporal.sh /sdcard/Download/zram-lux-v2.6.0-arm64.zip'
 
 # Atajos creados automaticamente en /data/local/tmp/
 su -c '/data/local/tmp/zram-lux-ctl.sh estado'
