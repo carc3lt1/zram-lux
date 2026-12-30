@@ -195,7 +195,9 @@ ejecutar_wasm_ia() {
   _int=1
   SAL=""
   while [ "$_int" -le "$_max" ]; do
-    SAL=$("$LUX" ejecutar "$MOD/zram_ia.wasm" 2>/dev/null | tail -n 1)
+    _IA_BIN="$MOD/zram_ia.lxz"
+    [ -f "$_IA_BIN" ] || _IA_BIN="$MOD/zram_ia.wasm"
+    SAL=$("$LUX" ejecutar "$_IA_BIN" 2>/dev/null | tail -n 1)
     if es_error_transitorio "$SAL"; then
       [ "$_int" -lt "$_max" ] && sleep $((_int * _base_s))
       _int=$((_int + 1))

@@ -138,7 +138,7 @@ else
   exit 1
 fi
 
-if [ ! -f "$STAGE/bin/lux" ] || [ ! -f "$STAGE/zram_gobernador.wasm" ]; then
+if [ ! -f "$STAGE/bin/lux" ] || { [ ! -f "$STAGE/zram_gobernador.lxz" ] && [ ! -f "$STAGE/zram_gobernador.wasm" ]; }; then
   rm -rf "$STAGE"
   echo "[!] El archivo ZIP no parece ser un paquete valido de ZRAM Lux."
   exit 1
@@ -149,7 +149,7 @@ detener_servicio
 
 mkdir -p /data/adb /data/adb/modules "$DEST"
 chmod 0755 /data/adb /data/adb/modules "$DEST"
-rm -f "$DEST/bin/lux" "$DEST/zram_gobernador.wasm" "$DEST/zram_cli.wasm"
+rm -f "$DEST/bin/lux" "$DEST/zram_gobernador.wasm" "$DEST/zram_cli.wasm" "$DEST/zram_ia.wasm" "$DEST/zram_gobernador.lxz" "$DEST/zram_cli.lxz" "$DEST/zram_ia.lxz"
 cp -af "$STAGE/." "$DEST/"
 rm -rf "$STAGE"
 

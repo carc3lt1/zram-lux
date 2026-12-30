@@ -502,7 +502,9 @@ SOCEOF
 iniciar_gobernador() {
   detectar_soc
   [ -x "$MOD/bin/lux" ] || return 0
-  [ -f "$MOD/zram_gobernador.wasm" ] || return 0
+  GOB_BIN="$MOD/zram_gobernador.lxz"
+  [ -f "$GOB_BIN" ] || GOB_BIN="$MOD/zram_gobernador.wasm"
+  [ -f "$GOB_BIN" ] || return 0
 
   if [ -f "$PIDFILE" ]; then
     old_pid=$(cat "$PIDFILE" 2>/dev/null)
@@ -513,7 +515,7 @@ iniciar_gobernador() {
 
   nohup nice -n 19 "$MOD/bin/lux" ejecutar \
     --max-pasos 999999999999999999 \
-    "$MOD/zram_gobernador.wasm" \
+    "$GOB_BIN" \
     </dev/null >/dev/null 2>"$MOD/gobernador.err" &
   echo "$!" > "$PIDFILE"
 }

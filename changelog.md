@@ -1,5 +1,10 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.7.0
+- **Motor actualizado a Lux v5.6.0 con Cranelift AOT (`LXZ1` + Zstd-19):** `zram_gobernador.lxz`, `zram_cli.lxz` y `zram_ia.lxz` ahora se ejecutan como código máquina ARM64 nativo precompilado con sobre de capacidades `LXA1` (SHA-256), eliminando la sobrecarga del intérprete `wasmi` y reduciendo el peso combinado de los módulos de `176 KB` a `124 KB`.
+- **Respaldo automático `.lxz` → `.wasm`:** `service.sh`, `bin/zram-ctl` y `bin/zram-ia` priorizan los contenedores AOT `.lxz` con caída automática a `.wasm`, y `customize.sh` + `scripts/instalar-temporal.sh` limpian binarios heredados en actualizaciones en caliente.
+- **Empaquetado AOT automatizado (`scripts/empaquetar.sh`):** genera manifiestos con permisos de mínimo privilegio extraídos de cada fuente `.lux` y compila los tres objetivos con `--aot --nivel 19`.
+
 ## v2.6.0
 - **Perfilador universal de hardware (`bin/zram-hw`):** detecta por arranque el SoC, gama/tier de RAM, topología CPU, algoritmo ZRAM y capacidades reales del kernel (`uclamp`, `cpuctl_bg`, `compact`, `PSI`, `GPU`, sensores térmicos, `solo_zram` y `Reposo`), con doble candado en prompt y `zram_ia.wasm` para que la IA nunca intente tocar funciones no soportadas por el dispositivo.
 - **Copiloto IA forense con SQLite nativo y ciclo cerrado (`bin/zram-ia` + `src/zram_ia.lux`):**

@@ -13,14 +13,41 @@ if [ ! -x bin/lux ]; then
   exit 1
 fi
 
-echo "[1/6] Compilando src/zram_gobernador.lux -> zram_gobernador.wasm..."
-./bin/lux compilar src/zram_gobernador.lux -o zram_gobernador.wasm
+compilar_aot() {
+  local nombre="$1"
+  local src="$2"
+  local out="$3"
+  local fuel="$4"
+  local caps
+  caps=$(grep -E '^[[:space:]]*pide[[:space:]]+' "$src" | awk '{print $2}' | sort -u | awk '{if(n++) printf ", "; printf "\"%s\"", $0}')
+  cat << TOMLEOF > .lux_build.toml
+[proyecto]
+nombre = "${nombre}"
+version = "${VERSION#v}"
+entrada = "${src}"
+salida = "${out}"
 
-echo "[2/6] Compilando src/zram_cli.lux -> zram_cli.wasm..."
-./bin/lux compilar src/zram_cli.lux -o zram_cli.wasm
+[limites]
+max_memoria_mb = 64
+max_combustible = ${fuel}
 
-echo "[3/6] Compilando src/zram_ia.lux -> zram_ia.wasm..."
-./bin/lux compilar src/zram_ia.lux -o zram_ia.wasm
+[seguridad]
+permisos_permitidos = [${caps}]
+TOMLEOF
+  ./bin/lux construir --manifiesto .lux_build.toml --salida "$out" --aot --nivel 19
+  rm -f .lux_build.toml
+}
+
+trap 'rm -f .lux_build.toml' EXIT
+
+echo "[1/6] Compilando src/zram_gobernador.lux -> zram_gobernador.lxz (Cranelift AOT + Zstd-19)..."
+compilar_aot zram_gobernador src/zram_gobernador.lux zram_gobernador.lxz 999999999999999999
+
+echo "[2/6] Compilando src/zram_cli.lux -> zram_cli.lxz (Cranelift AOT + Zstd-19)..."
+compilar_aot zram_cli src/zram_cli.lux zram_cli.lxz 50000000
+
+echo "[3/6] Compilando src/zram_ia.lux -> zram_ia.lxz (Cranelift AOT + Zstd-19)..."
+compilar_aot zram_ia src/zram_ia.lux zram_ia.lxz 500000000
 
 echo "[4/6] Sincronizando update.json (${VERSION}, code=${VCODE})..."
 cat << JSONEOF > update.json
@@ -53,9 +80,9 @@ ARCHIVOS=(
   src/zram_gobernador.lux
   src/zram_cli.lux
   src/zram_ia.lux
-  zram_gobernador.wasm
-  zram_cli.wasm
-  zram_ia.wasm
+  zram_gobernador.lxz
+  zram_cli.lxz
+  zram_ia.lxz
   webroot/index.html
   README.md
   LICENSE
@@ -64,14 +91,14 @@ ARCHIVOS=(
 if command -v zip >/dev/null 2>&1; then
   zip -9 "$OUT" "${ARCHIVOS[@]}"
 else
-  python3 - "$OUT" "${ARCHIVOS[@]}" << 'PYEOF'
+  python3 - "$OUT" "${ARCHIVOS[@]}" << 'PYINNER'
 import sys, zipfile
 out = sys.argv[1]
 files = sys.argv[2:]
 with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
     for f in files:
         zf.write(f, f)
-PYEOF
+PYINNER
 fi
 
 echo "[6/6] Listo:"

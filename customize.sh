@@ -140,7 +140,7 @@ if [ "$MODO_ROOT" = "temporal" ]; then
       sleep 1
     fi
     mkdir -p "$ACTIVO"
-    rm -f "$ACTIVO/bin/lux" "$ACTIVO/zram_gobernador.wasm" "$ACTIVO/zram_cli.wasm"
+    rm -f "$ACTIVO/bin/lux" "$ACTIVO/zram_gobernador.wasm" "$ACTIVO/zram_cli.wasm" "$ACTIVO/zram_ia.wasm" "$ACTIVO/zram_gobernador.lxz" "$ACTIVO/zram_cli.lxz" "$ACTIVO/zram_ia.lxz"
     cp -af "$MODPATH/." "$ACTIVO/"
     chmod 0755 "$ACTIVO/bin/lux" "$ACTIVO/bin/zram-ctl" "$ACTIVO/bin/zram-juegos" "$ACTIVO/service.sh" "$ACTIVO/uninstall.sh" 2>/dev/null
 chmod 0755 "$MODPATH/bin/zram-cronos" "$MODPATH/bin/zram-ia" "$MODPATH/bin/zram-hw" "$MODPATH/bin/zram-juegos" 2>/dev/null

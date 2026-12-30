@@ -4,4 +4,6 @@ CMD="${1:-estado}"
 ARG="${2:-}"
 printf '%s|%s\n' "$CMD" "$ARG" > "$MOD/cmd.req"
 chmod 0600 "$MOD/cmd.req" 2>/dev/null
-exec "$MOD/bin/lux" ejecutar --max-pasos 50000000 "$MOD/zram_cli.wasm"
+CLI_BIN="$MOD/zram_cli.lxz"
+[ -f "$CLI_BIN" ] || CLI_BIN="$MOD/zram_cli.wasm"
+exec "$MOD/bin/lux" ejecutar --max-pasos 50000000 "$CLI_BIN"
