@@ -2,7 +2,8 @@
 SKIPUNZIP=0
 
 ui_print "========================================="
-ui_print "  ZRAM Lux v1.4.0 — ZRAM + CPU + GPU"
+_ZVER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
+ui_print "  ZRAM Lux ${_ZVER:-v2.7.2} — ZRAM + CPU + GPU"
 ui_print "========================================="
 
 if [ -n "$API" ] && [ "$API" -lt 34 ]; then
@@ -129,6 +130,7 @@ set_perm "$MODPATH/bin/zram-ctl" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
+REINICIAR_ZYGOTE=0
 if [ "$MODO_ROOT" = "temporal" ]; then
   ui_print " "
   ui_print "-> Aplicando en modo ROOT TEMPORAL (en caliente)..."
@@ -155,8 +157,19 @@ TMPEOF
 
   ui_print "- Iniciando ZRAM Lux + servidor LuxNet ahora mismo..."
   nohup /system/bin/sh "$ACTIVO/service.sh" --ahora </dev/null >/dev/null 2>&1 &
-  sleep 2
-  ui_print "- Listo. NO necesitas reiniciar."
+  # Pausa para iniciar service.sh y evitar que soltar Volumen - dispare el siguiente paso
+  sleep 3
+  ui_print " "
+  ui_print "[Opcional] Reinicio rapido de Android (15s):"
+  ui_print "  [Volumen +] Omitir reinicio (por defecto, sin cerrar apps)"
+  ui_print "  [Volumen -] Reinicio rapido (solo Zygote; conserva kernel y temp-root)"
+  leer_tecla_vol
+  if [ "$TECLA_SEL" = "down" ]; then
+    REINICIAR_ZYGOTE=1
+    ui_print "  -> Reinicio rapido (solo Zygote) programado al finalizar"
+  else
+    ui_print "  -> Listo. NO necesitas reiniciar."
+  fi
 else
   ui_print " "
   ui_print "-> Instalacion completa (Root nativo). Reinicia para activar."
@@ -182,3 +195,10 @@ for iaf in ia.key ia_modelo.txt ia_auto.txt ia_tuning.txt ia_intervalo_min.txt i
   fi
 done
 [ -f "$MODPATH/ia.key" ] && chmod 0600 "$MODPATH/ia.key" 2>/dev/null || true
+
+if [ "$MODO_ROOT" = "temporal" ] && [ "$REINICIAR_ZYGOTE" -eq 1 ]; then
+  ui_print " "
+  ui_print "-> Aplicando reinicio rapido (solo Zygote) en 5 s..."
+  ui_print "   (Conserva kernel, root temporal y ZRAM Lux activo)"
+  nohup /system/bin/sh -c 'sleep 5; setprop ctl.restart zygote' </dev/null >/dev/null 2>&1 &
+fi

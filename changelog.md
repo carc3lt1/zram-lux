@@ -1,5 +1,9 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.7.2
+- **Reinicio rápido opcional solo en modo Root temporal (`customize.sh`):** tras activar el módulo en caliente mediante botones de volumen, ofrece de forma opcional ejecutar `setprop ctl.restart zygote` (conservando kernel y temp-root, con `Volumen +` para omitir por defecto y `Volumen -` para programar el reinicio diferido 5 s al finalizar el instalador). En modo Root nativo no muestra la pregunta.
+- **Banner dinámico en instalador (`customize.sh`):** lee la versión directamente desde `module.prop` en lugar del texto fijo `v1.4.0`.
+
 ## v2.7.1
 - **ZRAM Lux Reposo Estricto reforzado y anti-prestart (`bin/zram-reposo`, `uninstall.sh`):** en modo Estricto aplica `am set-standby-bucket restricted`, `am make-uid-idle` y desactiva automáticamente `persist.sys.preload.enable`, `persist.sys.prestart.proc` y `persist.sys.prestart.feedback.enable` en HyperOS/Android 16–17 para impedir que el sistema reviva apps cerradas al tocar el ícono o Recientes, con respaldo en `reposo_prestart_orig.txt` y restauración automática al pasar a Suave, desactivar o desinstalar.
 - **Estabilidad de permisos y vigilante único (`customize.sh`, `service.sh`, `bin/zram-reposo`):** asegura `chmod 0755` para `bin/zram-reposo` y `bin/zram-juegos` y añade candado PID en `vigilar` para evitar procesos duplicados.
