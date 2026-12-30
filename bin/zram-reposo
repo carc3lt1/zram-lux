@@ -5,6 +5,7 @@
 MOD=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CFG_F="$MOD/reposo_cfg.txt"
 IGN_F="$MOD/reposo_ignorar.txt"
+PRESTART_ORIG_F="$MOD/reposo_prestart_orig.txt"
 APPS_F="$MOD/reposo_apps_usuario.txt"
 APPS_JSON_F="$MOD/reposo_apps.json"
 BASE_F="$MOD/reposo_base.txt"
@@ -166,6 +167,31 @@ pantalla_apagada() {
   return 1
 }
 
+sincronizar_prestart() {
+  _ps_props="persist.sys.preload.enable persist.sys.prestart.proc persist.sys.prestart.feedback.enable"
+  if [ "$ACTIVO" -eq 1 ] && [ "$MODO" = "estricto" ]; then
+    if [ ! -f "$PRESTART_ORIG_F" ]; then
+      : > "$PRESTART_ORIG_F"
+      for _pk in $_ps_props; do
+        _pv=$(getprop "$_pk" 2>/dev/null | tr -d '\r')
+        [ -n "$_pv" ] && printf '%s=%s\n' "$_pk" "$_pv" >> "$PRESTART_ORIG_F"
+      done
+      chmod 0644 "$PRESTART_ORIG_F" 2>/dev/null || true
+    fi
+    for _pk in $_ps_props; do
+      _pv=$(getprop "$_pk" 2>/dev/null | tr -d '\r')
+      [ -n "$_pv" ] && [ "$_pv" != "false" ] && setprop "$_pk" false 2>/dev/null || true
+    done
+  else
+    if [ -s "$PRESTART_ORIG_F" ]; then
+      while IFS='=' read -r _pk _pv; do
+        [ -n "$_pk" ] && [ -n "$_pv" ] && setprop "$_pk" "$_pv" 2>/dev/null || true
+      done < "$PRESTART_ORIG_F"
+      rm -f "$PRESTART_ORIG_F"
+    fi
+  fi
+}
+
 listar_vivas_usuario() {
   [ -s "$APPS_F" ] || escanear_apps_usuario
   [ -s "$BASE_F" ] || detectar_base
@@ -320,6 +346,7 @@ case "${1:-estado}" in
     ;;
   ejecutar)
     _ts=$(date '+%H:%M' 2>/dev/null || echo '--:--')
+    sincronizar_prestart
     if [ "$ACTIVO" -ne 1 ] && [ "${2:-}" != "--forzar" ]; then
       printf '{"ok":true,"omitido":"desactivado"}\n'
       exit 0
@@ -337,8 +364,11 @@ case "${1:-estado}" in
     while IFS= read -r _p; do
       validar_pkg "$_p" || continue
       if [ "$MODO" = "estricto" ]; then
+        am set-standby-bucket "$_p" restricted >/dev/null 2>&1 || true
         am set-inactive "$_p" true >/dev/null 2>&1 || true
+        am make-uid-idle --user all "$_p" >/dev/null 2>&1 || am make-uid-idle "$_p" >/dev/null 2>&1 || true
         am force-stop --user all "$_p" >/dev/null 2>&1 || am force-stop "$_p" >/dev/null 2>&1 || true
+        am force-stop --user 0 "$_p" >/dev/null 2>&1 || true
       else
         am make-uid-idle "$_p" >/dev/null 2>&1 || true
         am kill --user all "$_p" >/dev/null 2>&1 || am kill "$_p" >/dev/null 2>&1 || true
@@ -367,11 +397,24 @@ case "${1:-estado}" in
     printf '{"ok":true,"modo":"%s","intentadas":%s,"cerradas":%s,"siguen_vivas":%s}\n' "$MODO" "$_intentos" "$_cnt" "$_vivas"
     ;;
   vigilar)
+    if [ -r "$MOD/reposo_watcher.pid" ]; then
+      _old_pid=$(cat "$MOD/reposo_watcher.pid" 2>/dev/null | tr -dc "0-9")
+      if [ -n "$_old_pid" ] && [ "$_old_pid" != "$$" ] && kill -0 "$_old_pid" 2>/dev/null; then
+        kill "$_old_pid" 2>/dev/null || true
+      fi
+    fi
+    echo "$$" > "$MOD/reposo_watcher.pid"
+    chmod 0644 "$MOD/reposo_watcher.pid" 2>/dev/null || true
+    _ps_est=""
     _br=$(ruta_brillo 2>/dev/null || true)
     _off_desde=0
     _ejecutado=0
     while [ -d "$MOD" ]; do
       cargar_cfg
+      if [ "${ACTIVO}:${MODO}" != "$_ps_est" ]; then
+        sincronizar_prestart
+        _ps_est="${ACTIVO}:${MODO}"
+      fi
       if [ "$ACTIVO" -ne 1 ]; then
         _off_desde=0
         _ejecutado=0

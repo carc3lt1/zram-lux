@@ -1,4 +1,14 @@
 #!/system/bin/sh
+
+# Restaurar prestart/preload de sistema si zram-reposo los desactivo
+_RP_ORIG="$(dirname -- "$0")/reposo_prestart_orig.txt"
+[ -r "$_RP_ORIG" ] || _RP_ORIG="/data/adb/modules/zram_lux/reposo_prestart_orig.txt"
+if [ -s "$_RP_ORIG" ]; then
+  while IFS='=' read -r _pk _pv; do
+    [ -n "$_pk" ] && [ -n "$_pv" ] && setprop "$_pk" "$_pv" 2>/dev/null || true
+  done < "$_RP_ORIG"
+fi
+
 MODDIR=${0%/*}
 if [ -f "$MODDIR/gobernador.pid" ]; then
   PID=$(cat "$MODDIR/gobernador.pid" 2>/dev/null)

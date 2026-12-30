@@ -1,5 +1,10 @@
 # ZRAM Lux — Historial de cambios
 
+## v2.7.1
+- **ZRAM Lux Reposo Estricto reforzado y anti-prestart (`bin/zram-reposo`, `uninstall.sh`):** en modo Estricto aplica `am set-standby-bucket restricted`, `am make-uid-idle` y desactiva automáticamente `persist.sys.preload.enable`, `persist.sys.prestart.proc` y `persist.sys.prestart.feedback.enable` en HyperOS/Android 16–17 para impedir que el sistema reviva apps cerradas al tocar el ícono o Recientes, con respaldo en `reposo_prestart_orig.txt` y restauración automática al pasar a Suave, desactivar o desinstalar.
+- **Estabilidad de permisos y vigilante único (`customize.sh`, `service.sh`, `bin/zram-reposo`):** asegura `chmod 0755` para `bin/zram-reposo` y `bin/zram-juegos` y añade candado PID en `vigilar` para evitar procesos duplicados.
+- **Correcciones en WebUI (`webroot/index.html`):** corrige la condición de carrera que dejaba vacía la lista de **Caja Negra** aun con partidas guardadas en SQLite, actualiza el encabezado del motor y de Cronos a **Lux AOT Turbo (`LXZ1`)** y refleja el modo Reposo Estricto anti-prestart.
+
 ## v2.7.0
 - **Motor actualizado a Lux v5.6.0 con Cranelift AOT (`LXZ1` + Zstd-19):** `zram_gobernador.lxz`, `zram_cli.lxz` y `zram_ia.lxz` ahora se ejecutan como código máquina ARM64 nativo precompilado con sobre de capacidades `LXA1` (SHA-256), eliminando la sobrecarga del intérprete `wasmi` y reduciendo el peso combinado de los módulos de `176 KB` a `124 KB`.
 - **Respaldo automático `.lxz` → `.wasm`:** `service.sh`, `bin/zram-ctl` y `bin/zram-ia` priorizan los contenedores AOT `.lxz` con caída automática a `.wasm`, y `customize.sh` + `scripts/instalar-temporal.sh` limpian binarios heredados en actualizaciones en caliente.
